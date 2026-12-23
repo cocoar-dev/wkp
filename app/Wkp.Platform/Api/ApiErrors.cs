@@ -1,11 +1,12 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Diagnostics;
 using Npgsql;
 
 namespace Wkp.Platform.Api;
 
 /// <summary>Turns every failure into a problem with a <c>code</c>.</summary>
-internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErrors> log) : IExceptionHandler
+internal sealed partial class ApiErrors(IProblemDetailsService problems, ILogger<ApiErrors> log) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken cancellationToken)
     {
@@ -37,7 +38,7 @@ internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErro
             case ProblemException problem:
                 return problem;
             case BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } bad:
-                return ProblemException.Invalid(bad.InnerException is JsonException json ? json.Message : bad.Message);
+                return ProblemException.Invalid(bad.InnerException is JsonException json ? json.Message : WithoutValue(bad.Message));
             case BadHttpRequestException bad:
                 return new(bad.StatusCode, "invalid", bad.Message);
             // The message of a connection error names host and user, so only its kind is logged.
@@ -49,6 +50,15 @@ internal sealed class ApiErrors(IProblemDetailsService problems, ILogger<ApiErro
                 return new(StatusCodes.Status500InternalServerError, "failed", "The request failed. The log of the service says why.");
         }
     }
+
+    /// <summary>
+    /// The message for a parameter ends with the value it has, which can be a position or a period:
+    /// <c>Failed to bind parameter "double lat" from "48,2".</c>
+    /// </summary>
+    private static string WithoutValue(string message) => Value().Replace(message, ".");
+
+    [GeneratedRegex("""(?<=^Failed to bind parameter "[^"]*") from ".*$""", RegexOptions.Singleline)]
+    private static partial Regex Value();
 
     /// <summary>Whether the connection failed and not the statement.</summary>
     internal static bool IsUnavailable(NpgsqlException exception) =>

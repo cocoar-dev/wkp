@@ -2,7 +2,7 @@
 
 Weather data management platform: a store for forecasts and typical weather from exchangeable sources.
 
-It is at its beginning. The service, its database, the sign-in and the checks are there. It has no weather data yet.
+It is at its beginning. It answers what is typical for a place and a time of the year, from the measurements of weather stations. Forecasts do not exist yet.
 
 ## Build
 
@@ -28,16 +28,40 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 
 The permissions are `wkp:read`, `wkp:edit` and `wkp:publish`. Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly.
 
+## Data
+
+The store comes without data. Import tools deliver into the schema `intake`. The service checks a delivery, and a person publishes it. Until then the one before stays visible.
+
+```sh
+export WKP_IMPORT_CONNECTION="Host=…"
+dotnet run --project tools/Wkp.Import -c Release -- dwd-climat
+dotnet Wkp.Platform.dll publish --source dwd-climat
+```
+
+| Source | Content | License |
+|---|---|---|
+| `dwd-climat` | Monthly values of the Deutscher Wetterdienst from about 3,000 stations. Takes a few minutes. | CC BY 4.0 |
+| `ghcn-daily` | Daily values of NOAA from many more stations. Reads about 6 GB in about 10 minutes. | CC0 1.0 |
+
+Once a year is enough, when the values of December are there. Typical is the average of the last ten complete years. A station with fewer than eight of them falls back to at least ten years since 1991, and the answer says so.
+
+An import tool needs a login role of its own with nothing but the rights of [importer-role.sql](database/importer-role.sql).
+
 ## Addresses
 
 | Address | Answer |
 |---|---|
 | `/api/v1/me` | Who is signed in, with which permissions |
-| `/api/v1/reference` | The sources with their licenses |
+| `/api/v1/weather?lat=&lon=&elevation=&from=&until=&lang=` | What is typical at a place for a period of up to 62 days |
+| `/api/v1/climate?lat=&lon=&elevation=&lang=` | What is typical at a place for each month |
+| `/api/v1/reference` | The sources with their licenses, and the limits behind words such as `warm` |
+| `/api/v1/intake`, `/api/v1/deliveries` | What import tools delivered, with the results of the checks. Seal, publish or reject it here. Needs `wkp:publish`. |
 | `/api/v1/openapi.json` | The description of the API |
 | `/mcp` | Tools for agents through the [Model Context Protocol](https://modelcontextprotocol.io): `get_coverage` tells the sources and how old their data are |
 | `/health/live`, `/health/ready` | Whether the process runs, and whether it can answer |
 | `/health/data` | How old the data of each source are. An overdue source is a warning, the status stays `200`. |
+
+Every value comes with its station, distance and years, and every answer with the attribution that the licenses ask for. A value nobody knows is missing. Give the `elevation` where you know it: without it, a station on a mountain can speak for the valley.
 
 `/mcp` takes bearer tokens only, never the session of a browser. A client without a token learns from the answer where to sign in. In development without a provider, it needs the header `X-WKP-Request: 1`:
 

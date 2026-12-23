@@ -4,10 +4,11 @@ using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Agents;
 
+/// <param name="Modification">How the values differ from what the source publishes.</param>
 /// <param name="IssuedAt">When the source computed its forecast.</param>
 /// <param name="Overdue">Whether a newer delivery should have come.</param>
 public sealed record KnownSource(
-    string Name, SourceKind Kind, string License, string LicenseUrl, string? Attribution, string? Release, DateTimeOffset? IssuedAt, DateTimeOffset? RetrievedAt,
+    string Name, SourceKind Kind, string License, string LicenseUrl, string? Attribution, string? Modification, string? Release, DateTimeOffset? IssuedAt, DateTimeOffset? RetrievedAt,
     bool Overdue);
 
 public sealed record Coverage(IReadOnlyList<KnownSource> Sources, IReadOnlyList<string> Notes);
@@ -24,7 +25,7 @@ internal sealed class AgentTools(Sources sources)
         var states = await sources.Read(cancellationToken);
         return new(
             [.. states.Select(s => new KnownSource(
-                s.Source.Name, s.Source.Kind, s.Source.License, s.Source.LicenseUrl, s.Source.Attribution,
+                s.Source.Name, s.Source.Kind, s.Source.License, s.Source.LicenseUrl, s.Source.Attribution, s.Source.Modification,
                 s.Delivery?.Release, s.Delivery?.IssuedAt, s.Delivery?.RetrievedAt, s.Overdue))],
             states.Any(s => s.Delivery is not null) ? [] : [NoData]);
     }

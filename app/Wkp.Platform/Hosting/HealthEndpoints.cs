@@ -24,7 +24,7 @@ internal static class HealthEndpoints
             var states = await sources.Read(cancellationToken);
             return new
             {
-                status = states.Count == 0 ? "empty" : states.Any(s => s.Overdue) ? "overdue" : "current",
+                status = states.All(s => s.Delivery is null) ? "empty" : states.Any(s => s.Overdue) ? "overdue" : "current",
                 sources = states.Select(s => new { s.Source.Key, s.Delivery?.Release, s.Delivery?.IssuedAt, s.Delivery?.RetrievedAt, s.Overdue }),
             };
         }).RequireAuthorization(Permissions.Read).ExcludeFromDescription();

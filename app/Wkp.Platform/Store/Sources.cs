@@ -10,7 +10,8 @@ public enum SourceKind
 }
 
 /// <summary>Where values are from, and what its license asks for.</summary>
-public sealed record SourceInfo(string Key, string Name, SourceKind Kind, string License, string LicenseUrl, string? Attribution);
+/// <param name="Modification">How the values differ from what the source publishes.</param>
+public sealed record SourceInfo(string Key, string Name, SourceKind Kind, string License, string LicenseUrl, string? Attribution, string? Modification);
 
 /// <param name="Release">The name the source gives this state of its data.</param>
 /// <param name="IssuedAt">When the source computed its forecast.</param>
@@ -23,8 +24,11 @@ public sealed record SourceState(SourceInfo Source, DeliveryInfo? Delivery, bool
 /// <summary>The sources of the store and how old their data are.</summary>
 public sealed class Sources(WeatherReader weather, TimeProvider clock)
 {
-    public Task<List<SourceState>> Read(CancellationToken cancellationToken) => weather.Read(snapshot => snapshot.Connection.Query("""
-        select s.key, s.name, s.kind, s.license, s.license_url, s.attribution, s.overdue_after_hours, d.release, d.issued_at, d.retrieved_at
+    public Task<List<SourceState>> Read(CancellationToken cancellationToken) => weather.Read(Read, cancellationToken);
+
+    /// <summary>For an answer that says more than the sources.</summary>
+    public Task<List<SourceState>> Read(WeatherSnapshot snapshot) => snapshot.Connection.Query("""
+        select s.key, s.name, s.kind, s.license, s.license_url, s.attribution, s.overdue_after_hours, d.release, d.issued_at, d.retrieved_at, s.modification
         from weather.source s
         left join lateral (
           select release, issued_at, retrieved_at from weather.delivery
@@ -36,7 +40,7 @@ public sealed class Sources(WeatherReader weather, TimeProvider clock)
         {
             var source = new SourceInfo(
                 row.GetString(0), row.GetString(1), Enum.Parse<SourceKind>(row.GetString(2), ignoreCase: true), row.GetString(3), row.GetString(4),
-                row.Optional<string>(5));
+                row.Optional<string>(5), row.Optional<string>(10));
             if (row.IsDBNull(7))
             {
                 return new SourceState(source, null, Overdue: true);
@@ -46,5 +50,5 @@ public sealed class Sources(WeatherReader weather, TimeProvider clock)
             // A forecast is as old as its computation, however late it was fetched.
             var age = clock.GetUtcNow() - (delivery.IssuedAt ?? delivery.RetrievedAt);
             return new SourceState(source, delivery, age > TimeSpan.FromHours(row.GetInt32(6)));
-        }, snapshot.CancellationToken), cancellationToken);
+        }, snapshot.CancellationToken);
 }

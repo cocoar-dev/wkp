@@ -1,8 +1,15 @@
 using Wkp.Platform.Agents;
 using Wkp.Platform.Api;
+using Wkp.Platform.Climate;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Importing;
 using Wkp.Platform.Store;
+
+if (args is ["publish", ..])
+{
+    return await PublishCommand.Run(args[1..], Console.Out);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(kestrel =>
@@ -16,6 +23,7 @@ builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 
 builder.Services.AddLog()
     .AddStore()
+    .AddSingleton<TypicalWeather>()
     .AddSingleton<DatabaseState>()
     .AddSingleton<DatabaseProbe>()
     .AddHostedService<DatabaseStartup>();
@@ -53,6 +61,7 @@ app.UseLoadLimit();
 app.MapHealth();
 app.MapIdentity();
 app.MapWeather();
+app.MapDeliveries();
 app.MapAgents();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
 app.MapFallback("{**path}", IResult () => throw ProblemException.NotFound("There is no such address.")).AllowAnonymous();

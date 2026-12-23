@@ -7,6 +7,7 @@ using Cocoar.Configuration.Providers;
 using Cocoar.Configuration.Testing;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Importing;
 using Wkp.Tests;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -167,7 +168,7 @@ public class PlatformHost(string connection, string environment = "Production") 
     }
 }
 
-/// <summary>A running service with an empty store.</summary>
+/// <summary>A running service with a store that knows no weather yet.</summary>
 public sealed class Platform(DatabaseServer server) : IAsyncLifetime
 {
     private NpgsqlDataSource _database = null!;
@@ -218,11 +219,66 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
         values ('{source}', 'Source {source}', '{kind}', 'Example-1.0', 'https://license.example', 'Data: {source}', '2026-01-01', 24)
         on conflict do nothing;
         with revision as (insert into weather.revision (actor, action) values ('test', 'import') returning id)
-        insert into weather.delivery (source_key, release, issued_at, retrieved_at, published_revision)
-        select '{source}', '{release}', now() - {(issuedHours is { } hours ? Hours(hours) : "null::interval")}, now() - {Hours(ageHours)}, id from revision
+        insert into weather.delivery (source_key, release, issued_at, retrieved_at, status, published_revision)
+        select '{source}', '{release}', now() - {(issuedHours is { } hours ? Hours(hours) : "null::interval")}, now() - {Hours(ageHours)}, 'published', id from revision
         """);
 
+    /// <summary>What an import tool leaves in the intake.</summary>
+    /// <param name="series">The quantity, the station with its position and elevation, the same value for every month, and the years.</param>
+    /// <returns>The identifier in the intake.</returns>
+    internal async Task<long> Fill(string source, params IReadOnlyList<Row> series)
+    {
+        var id = await Scalar<long>($"insert into intake.delivery (source_key, release, tool, retrieved_at) values ('{source}', 'r', 'test', now()) returning id");
+        foreach (var (station, rows) in series.GroupBy(s => s.Station).Select(g => (g.Key, g.ToList())))
+        {
+            var (lat, lon, elevation) = (rows[0].Lat, rows[0].Lon, rows[0].Elevation);
+            await Execute(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+                insert into intake.point (delivery_id, external_id, kind, name, lat, lon, elevation)
+                values ({id}, '{station}', 'station', 'Station {station}', {lat}, {lon}, {(elevation is { } metres ? metres : (object)"null")})
+                """));
+            foreach (var row in rows)
+            {
+                var months = string.Join(',', (row.Months ?? [.. Enumerable.Repeat(row.Value, 12)]).Select(m => m.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                await Execute($"""
+                    insert into intake.typical (delivery_id, external_id, quantity, months, from_year, until_year, years)
+                    values ({id}, '{station}', '{row.Quantity}', string_to_array('{months}', ',')::real[],
+                      {row.From ?? Recent.From}, {row.Until ?? Recent.Until}, {row.Years})
+                    """);
+            }
+        }
+
+        await Execute($"""
+            update intake.delivery set completed_at = now(), point_count = (select count(*) from intake.point where delivery_id = {id}),
+              value_count = (select count(*) from intake.typical where delivery_id = {id}) where id = {id}
+            """);
+        return id;
+    }
+
+    /// <summary>The last ten complete years.</summary>
+    internal static (int From, int Until) Recent => (DateTime.UtcNow.Year - 10, DateTime.UtcNow.Year - 1);
+
+    /// <summary>Delivers, seals and publishes with the code of the service.</summary>
+    internal async Task<long> Publish(string source, params IReadOnlyList<Row> series)
+    {
+        var id = await Service<DeliverySealer>().Seal(await Fill(source, series), "test", default);
+        await Service<DeliveryPublisher>().Publish(id, "test", force: false, default);
+        return id;
+    }
+
     private static string Hours(double hours) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{hours} * interval '1 hour'");
+}
+
+/// <summary>One quantity at one station.</summary>
+internal sealed record Row(string Quantity, float Value, string Station = "a", double Lat = 48, double Lon = 16, double? Elevation = 200)
+{
+    /// <summary>January to December. Without them every month has the same value.</summary>
+    public float[]? Months { get; init; }
+
+    public int? From { get; init; }
+
+    public int? Until { get; init; }
+
+    public int Years { get; init; } = 10;
 }
 
 /// <summary>Base of the tests of one database.</summary>

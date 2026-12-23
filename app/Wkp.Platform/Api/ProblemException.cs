@@ -10,5 +10,7 @@ public sealed class ProblemException(int status, string code, string detail) : E
 
     public static ProblemException NotFound(string detail) => new(StatusCodes.Status404NotFound, "not_found", detail);
 
+    public static ProblemException Conflict(string detail) => new(StatusCodes.Status409Conflict, "conflict", detail);
+
     public static ProblemException Unavailable(string detail) => new(StatusCodes.Status503ServiceUnavailable, "unavailable", detail);
 }

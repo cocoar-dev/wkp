@@ -11,12 +11,13 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 | `app/Wkp.Platform` | The only service process: HTTP API, tools for agents, authorization, persistence |
 | `app/docker` | The container image |
 | `database/migrations` | The schema. The service applies it at the start. |
+| `tools/Wkp.Import` | The import tools. They compute typical weather and write into the schema `intake`. |
 | `tests` | .NET tests and the smoke test of the container image |
 
 ## Rules
 
 - The service runs with nothing but PostgreSQL with PostGIS. It answers from its own store: a request never asks a source.
-- `Wkp.Platform` is the only writer of the schema `weather`. An import tool never writes there.
+- `Wkp.Platform` is the only writer of the schema `weather`. An import tool never writes there: the service takes a delivery out of `intake`, and a person publishes it.
 - A new source is data and an import tool. API, tools and schema stay the same.
 - An answer reads one state of the store: one repeatable-read transaction of `WeatherReader`.
 - What is not known stays unknown. A missing value is left out and never 0, and typical weather is never a forecast.

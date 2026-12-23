@@ -16,7 +16,8 @@ public sealed class SourceTests(DatabaseServer server)
         await using var platform = new Platform(server);
         await platform.InitializeAsync();
         var health = await Health(platform);
-        Assert.Equal(("empty", 0), (health.GetProperty("status").GetString(), health.GetProperty("sources").GetArrayLength()));
+        // The store knows its sources before they deliver.
+        Assert.Equal(("empty", 2), (health.GetProperty("status").GetString(), health.GetProperty("sources").GetArrayLength()));
         Assert.Equal([AgentTools.NoData], Notes(await Coverage(platform)));
     }
 
@@ -25,6 +26,7 @@ public sealed class SourceTests(DatabaseServer server)
     {
         await using var platform = new Platform(server);
         await platform.InitializeAsync();
+        await platform.Execute("delete from weather.source");
         await platform.Deliver("climate", "typical", ageHours: 2);
         await platform.Deliver("forecast", "forecast", ageHours: 30, issuedHours: 31, release: "old");
         await platform.Deliver("forecast", "forecast", ageHours: 1, issuedHours: 5, release: "new");
@@ -34,7 +36,7 @@ public sealed class SourceTests(DatabaseServer server)
         var reference = JsonSerializer.Deserialize<ReferenceAnswer>(await platform.Reader.GetStringAsync("/api/v1/reference"), PlatformTests.Json)!;
         Assert.Equal(["climate", "forecast"], reference.Sources.Select(s => s.Key));
         Assert.Equal(
-            new SourceInfo("forecast", "Source forecast", SourceKind.Forecast, "Example-1.0", "https://license.example", "Data: forecast"), reference.Sources[1]);
+            new SourceInfo("forecast", "Source forecast", SourceKind.Forecast, "Example-1.0", "https://license.example", "Data: forecast", null), reference.Sources[1]);
 
         var health = await Health(platform);
         Assert.Equal("current", health.GetProperty("status").GetString());
@@ -55,6 +57,7 @@ public sealed class SourceTests(DatabaseServer server)
     {
         await using var platform = new Platform(server);
         await platform.InitializeAsync();
+        await platform.Execute("delete from weather.source");
         await platform.Deliver("climate", "typical", ageHours: 2);
         // Fetched a moment ago, but computed long before.
         await platform.Deliver("forecast", "forecast", ageHours: 0, issuedHours: 23);
@@ -72,12 +75,17 @@ public sealed class SourceTests(DatabaseServer server)
     {
         await using var platform = new Platform(server);
         await platform.InitializeAsync();
+        await platform.Execute("delete from weather.source");
         await platform.Deliver("climate", "typical", ageHours: 0);
-        await platform.Execute("update weather.delivery set published_revision = null");
-        Assert.Equal("overdue", (await Health(platform)).GetProperty("status").GetString());
+        await platform.Execute("update weather.delivery set status = 'checked', published_revision = null");
+        var health = await Health(platform);
+        Assert.Equal(("empty", true), (health.GetProperty("status").GetString(), health.GetProperty("sources")[0].GetProperty("overdue").GetBoolean()));
         var coverage = await Coverage(platform);
         Assert.Equal([AgentTools.NoData], Notes(coverage));
         Assert.False(coverage.GetProperty("sources")[0].TryGetProperty("release", out _));
+
+        await platform.Deliver("forecast", "forecast", ageHours: 0);
+        Assert.Equal("overdue", (await Health(platform)).GetProperty("status").GetString());
     }
 
     [Fact]
