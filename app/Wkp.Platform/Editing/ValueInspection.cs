@@ -58,7 +58,7 @@ public sealed class ValueInspection(WeatherReader weather, Sources sources, Time
             }
             else
             {
-                var import = await ImportedValues.Forecast(snapshot, place, now);
+                var import = await Forecasts.Forecasts.Import(snapshot, place, now);
                 if (import.Days.FirstOrDefault(d => d.Date == date) is { } day && day.Has(field))
                 {
                     (imported, forecast) = (value.IsCondition ? new(null, day.Condition) : new(day.Number(field), null), import.Origins[field]);

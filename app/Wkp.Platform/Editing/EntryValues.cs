@@ -57,7 +57,7 @@ internal static class ImportedValues
         var forecasts = new Dictionary<Place, Forecasts.Forecasts.Imported>();
         foreach (var place in questions.Where(q => q.Day is not null).Select(q => q.Place).Distinct())
         {
-            forecasts[place] = await Forecast(snapshot, place, now);
+            forecasts[place] = await Forecasts.Forecasts.Import(snapshot, place, now);
         }
 
         foreach (var (i, question) in questions.Index())
@@ -71,12 +71,5 @@ internal static class ImportedValues
         }
 
         return answers;
-    }
-
-    /// <summary>All the days that a forecast can have.</summary>
-    public static Task<Forecasts.Forecasts.Imported> Forecast(WeatherSnapshot snapshot, Place place, DateTimeOffset now)
-    {
-        var today = PlaceTime.Today(place.TimeZone, now);
-        return Forecasts.Forecasts.Import(snapshot, place, today, today.AddDays(Forecasts.Forecasts.Days - 1), now);
     }
 }

@@ -76,9 +76,16 @@ internal static class Forecasts
     /// <returns>What people entered goes before the imports. Null when nothing is known. The last day is that of the import.</returns>
     public static async Task<(ForecastPeriod? Period, DateOnly? Last, bool Outdated)> Read(WeatherSnapshot snapshot, Place place, DateOnly from, DateOnly until, DateTimeOffset now)
     {
-        var imported = await Import(snapshot, place, from, until, now);
-        var last = imported.Days is [.., var end] ? end.Date : (DateOnly?)null;
-        var days = imported.Days.ToDictionary(d => d.Date);
+        // The whole forecast decides which source answers. Otherwise the same day would have another value in another period.
+        var imported = await Import(snapshot, place, now);
+        var asked = imported.Days.Where(d => d.Date >= from && d.Date <= until).ToList();
+        if (!asked.Exists(d => ForecastValue.Fields.Any(d.Has)))
+        {
+            asked = [];
+        }
+
+        var last = asked is [.., var end] ? end.Date : (DateOnly?)null;
+        var days = asked.ToDictionary(d => d.Date);
         var used = new List<EnteredValue>();
         var entries = await Entries.OfDays(snapshot, place, from, until, PlaceTime.Today(place.TimeZone, now));
         foreach (var entry in entries.GroupBy(e => (e.Quantity, e.Day)).Select(g => g.FirstOrDefault(e => Counts(e, imported))).OfType<Entry>())
@@ -97,7 +104,7 @@ internal static class Forecasts
         }
 
         // An import whose values are all replaced is no origin any more.
-        var origins = imported.Origins.Where(o => imported.Days.Any(d => d.Has(o.Key) && !used.Exists(u => u.Date == d.Date && u.Field == o.Key))).ToDictionary();
+        var origins = imported.Origins.Where(o => asked.Exists(d => d.Has(o.Key) && !used.Exists(u => u.Date == d.Date && u.Field == o.Key))).ToDictionary();
         return (days.Count == 0 ? null : new([.. days.Values.OrderBy(d => d.Date)], origins, [.. used.OrderBy(u => u.Date).ThenBy(u => u.Field, StringComparer.Ordinal)]), last, imported.Outdated);
     }
 
@@ -128,9 +135,10 @@ internal static class Forecasts
         return new(date, null, null, null, null, null, null, sun?.Rise, sun?.Set);
     }
 
-    /// <summary>What the imports say.</summary>
-    public static async Task<Imported> Import(WeatherSnapshot snapshot, Place place, DateOnly from, DateOnly until, DateTimeOffset now)
+    /// <summary>What the imports say for today and the days after it.</summary>
+    public static async Task<Imported> Import(WeatherSnapshot snapshot, Place place, DateTimeOffset now)
     {
+        var from = PlaceTime.Today(place.TimeZone, now);
         var points = await snapshot.Connection.Query($"""
             with place as (select st_setsrid(st_makepoint($1, $2), 4326)::geography as position),
             near as (
@@ -155,16 +163,15 @@ internal static class Forecasts
                 row.GetString(9), row.GetInt64(10)),
             snapshot.CancellationToken, place.Lon, place.Lat, place.Elevation, Place.MaxMetres, Place.MaxElevationDifference);
         var current = points.FindAll(p => now - p.IssuedAt <= MaxAge);
-        var days = until.DayNumber - from.DayNumber + 1;
         var chosen = new Dictionary<string, Point>();
-        if (Best(current, days, (p, day) => p.Condition(from.AddDays(day)) is not null) is { } conditions)
+        if (Best(current, (p, day) => p.Condition(from.AddDays(day)) is not null) is { } conditions)
         {
             chosen[ForecastValue.ConditionField] = conditions;
         }
 
         foreach (var value in ForecastValue.All)
         {
-            if (Best(current, days, (p, day) => p.Value(value, from.AddDays(day)) is not null) is { } point)
+            if (Best(current, (p, day) => p.Value(value, from.AddDays(day)) is not null) is { } point)
             {
                 chosen[value.Field] = point;
             }
@@ -179,7 +186,7 @@ internal static class Forecasts
 
         // The days end where the temperature does. Without any temperature they end with whatever is known the longest.
         var decisive = chosen.ContainsKey(ForecastValue.TemperatureMax.Field) ? [ForecastValue.TemperatureMax.Field] : chosen.Keys.ToList();
-        var last = Enumerable.Range(0, days).LastOrDefault(day => decisive.Any(field => Knows(field, day)), -1);
+        var last = Enumerable.Range(0, Days).LastOrDefault(day => decisive.Any(field => Knows(field, day)), -1);
         // A value that only later days have would come without a day.
         foreach (var field in chosen.Keys.Where(field => !Enumerable.Range(0, last + 1).Any(day => Knows(field, day))).ToList())
         {
@@ -195,7 +202,7 @@ internal static class Forecasts
                 Points = chosen.ToDictionary(c => c.Key, c => (c.Value.Id, c.Value.IsGrid ? double.MaxValue : c.Value.DistanceKm * 1000)),
             };
 
-        int Covered(Point point, ForecastValue value) => Enumerable.Range(0, days).Count(day => point.Value(value, from.AddDays(day)) is not null);
+        int Covered(Point point, ForecastValue value) => Enumerable.Range(0, Days).Count(day => point.Value(value, from.AddDays(day)) is not null);
 
         bool Knows(string field, int day) => chosen[field] is var point && (field == ForecastValue.ConditionField
             ? point.Condition(from.AddDays(day)) is not null
@@ -206,9 +213,9 @@ internal static class Forecasts
     /// The nearest place that knows enough days, else the grid. One for all days: a change between two sources would look like a change
     /// of the weather.
     /// </summary>
-    private static Point? Best(List<Point> points, int days, Func<Point, int, bool> knows)
+    private static Point? Best(List<Point> points, Func<Point, int, bool> knows)
     {
-        var covered = points.ConvertAll(p => Enumerable.Range(0, days).Count(day => knows(p, day)));
+        var covered = points.ConvertAll(p => Enumerable.Range(0, Days).Count(day => knows(p, day)));
         var most = covered.DefaultIfEmpty().Max();
         return most == 0 ? null : points[covered.FindIndex(c => c >= (most >= ManyDays ? most - 1 : most))];
     }

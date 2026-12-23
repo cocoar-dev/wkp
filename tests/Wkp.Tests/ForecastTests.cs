@@ -70,6 +70,39 @@ public sealed class ForecastTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_day_has_the_same_values_in_every_period()
+    {
+        await _platform.Forecast(Places, 3,
+            new ForecastRow("near") { Max = [25, 25, 25, .. new float?[8]], Min = [15, 15, 15, .. new float?[8]] },
+            new ForecastRow("far", 20, 48.05) { Gust = [null, .. ForecastRow.Same<float?>(9)[..10]] });
+        var whole = (await Weather(0, 9)).Forecast!;
+        Assert.Equal(("far", "near"), (whole.Origins["temperatureMax"].Name, whole.Origins["gustMax"].Name));
+        foreach (var (from, until) in new[] { (0, 0), (0, 1), (1, 2), (2, 5), (9, 9) })
+        {
+            var part = (await Weather(from, until)).Forecast!;
+            Assert.Equal(whole.Days.Skip(from).Take(until - from + 1), part.Days);
+            Assert.Equal("far", part.Origins["temperatureMax"].Name);
+        }
+    }
+
+    [Fact]
+    public async Task A_day_of_which_nothing_is_known_is_no_forecast()
+    {
+        float?[] later = [null, .. ForecastRow.Same<float?>(20)[..10]];
+        await _platform.Forecast(Places, 3, new ForecastRow("town")
+        {
+            Max = later,
+            Min = ForecastRow.Unknown,
+            Probability = ForecastRow.Unknown,
+            Amount = ForecastRow.Unknown,
+            Gust = ForecastRow.Unknown,
+            Condition = ForecastRow.Same<string?>(null),
+        });
+        Assert.Null((await Weather(0, 0)).Forecast);
+        Assert.Equal(20, (await Weather(0, 1)).Forecast!.Days[1].TemperatureMax);
+    }
+
+    [Fact]
     public async Task The_grid_answers_where_no_place_is()
     {
         await _platform.Forecast(Places, 3, new ForecastRow("peak", 5, 48.01, 16, 900));

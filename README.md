@@ -69,7 +69,7 @@ dotnet run --project tools/Wkp.Import -c Release -- ecmwf-open-data
 | `dwd-mosmix` | About 5,600 places of the world, from the Deutscher Wetterdienst. New every 6 hours, about 85 MB. | CC BY 4.0 |
 | `ecmwf-open-data` | A grid of 25 km for the whole world, from ECMWF. New every 12 hours, about 200 MB. | CC BY 4.0 |
 
-Start both every hour, with a scheduler of your choice. A tool ends at once when its source has nothing newer. A place within 50 km and 300 m of height answers first, and the grid answers where there is none. Its temperatures are converted to the `elevation` of the question. A forecast that is older than 24 hours is not used any more: the answer says so and tells what is typical.
+Start both every hour, with a scheduler of your choice. A tool ends at once when its source has nothing newer. A place within 50 km and 300 m of height answers first, and the grid answers where there is none. One source answers for all days of a value, whatever period is asked, so a day has the same value in every answer. Its temperatures are converted to the `elevation` of the question. A forecast that is older than 24 hours is not used any more: the answer says so and tells what is typical.
 
 ### Entries
 
