@@ -64,6 +64,11 @@ public sealed class ClimateSearchTests(DatabaseServer server) : IAsyncLifetime
         Assert.Contains(": 1. Missing: the days with rain.", answer.Notes[2].Text);
         Assert.Equal("dwd-climat", Assert.Single(answer.Sources).Key);
 
+        Assert.Null(answer.Positions);
+        var positions = (await Find($"{Around}&minTemperatureMax=25&maxRainDayShare=0.25&limit=1&positions=true")).Positions!;
+        Assert.Equal((4, 1), (positions.Fitting.Count, positions.Unknown.Count));
+        Assert.Contains(positions.Fitting, spot => spot[0] == first.Lat && spot[1] == first.Lon);
+
         Assert.Contains("Es fehlen: die Regentage.", (await Find($"{Around}&minTemperatureMax=25&maxRainDayShare=0.25&lang=de")).Notes[2].Text);
     }
 

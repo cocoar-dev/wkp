@@ -9,6 +9,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 | Path | Content |
 |---|---|
 | `app/Wkp.Platform` | The only service process: HTTP API, tools for agents, authorization, persistence |
+| `app/ui` | Vue UI with `@cocoar/vue-*`. Uses the HTTP API like any other client. |
 | `app/docker` | The container image |
 | `database/migrations` | The schema. The service applies it at the start. |
 | `tools/Wkp.Import` | The import tools. They compute typical weather and the days of forecasts, and write into the schema `intake`. |
@@ -31,7 +32,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 
 | Command | Purpose |
 |---|---|
-| `./check` | Everything CI checks. `./check dotnet` runs one part: `scripts`, `dotnet` or `image`. Needs `shellcheck`, `actionlint`, Node.js 22 and Docker. |
+| `./check` | Everything CI checks. `./check dotnet` runs one part: `scripts`, `dotnet`, `ui` or `image`. Needs `shellcheck`, `actionlint`, Node.js 22 and Docker. |
 | `dotnet build Wkp.slnx` | Builds the .NET projects |
 | `dotnet test --solution Wkp.slnx` | .NET tests. The integration tests start PostGIS in Docker. |
 

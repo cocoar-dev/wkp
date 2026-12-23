@@ -75,6 +75,7 @@ internal static class WeatherEndpoints
             [Description("One or more traits, separated by commas, such as 'warm,hot'. '/reference' lists them.")] string? temperature, string? sun, string? rain, bool? heavyRain,
             [Description("'distance' or the name of a value, with '-' before it for the greatest first.")] string? sort,
             [Description("How many results at most, up to 50.")] int? limit,
+            [Description("Whether to say where all the stations are, such as for a map.")] bool? positions,
             [Description(Languages)] string? lang, ClimateSearch search, CancellationToken cancellationToken) =>
             search.Find(new(month)
             {
@@ -88,6 +89,7 @@ internal static class WeatherEndpoints
                 HeavyRain = heavyRain,
                 Sort = sort,
                 Limit = limit,
+                Positions = positions ?? false,
                 TemperatureMax = new(minTemperatureMax, maxTemperatureMax),
                 TemperatureMin = new(minTemperatureMin, maxTemperatureMin),
                 RainDayShare = new(minRainDayShare, maxRainDayShare),

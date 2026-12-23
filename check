@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All checks, the same on a developer machine and in CI:
 #   ./check                 everything
-#   ./check scripts dotnet  only the named parts: scripts, dotnet, image
+#   ./check scripts dotnet  only the named parts: scripts, dotnet, ui, image
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -9,6 +9,18 @@ dotnet_() {
   dotnet build Wkp.slnx -c Release
   dotnet test --solution Wkp.slnx -c Release --no-build
 }
+
+ui() (
+  cd app/ui
+  pnpm install --frozen-lockfile
+  pnpm lint
+  pnpm type-check
+  pnpm test
+  pnpm build
+  # The cache of the browsers belongs to all projects of the computer: do not tidy it up.
+  PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
+  pnpm e2e
+)
 
 # With IMAGE set, the image exists already and is only tested.
 image() {
@@ -25,13 +37,13 @@ scripts() {
 
 parts=("$@")
 if [[ $# -eq 0 ]]; then
-  parts=(scripts dotnet image)
+  parts=(scripts dotnet ui image)
 fi
 for part in "${parts[@]}"; do
   case "$part" in
-    image | scripts) run=$part ;;
+    ui | image | scripts) run=$part ;;
     dotnet) run=dotnet_ ;;
-    *) echo "Unknown check: $part. There are: scripts dotnet image" >&2; exit 2 ;;
+    *) echo "Unknown check: $part. There are: scripts dotnet ui image" >&2; exit 2 ;;
   esac
   echo "── $part"
   "$run"

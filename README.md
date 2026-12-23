@@ -6,7 +6,7 @@ It answers what the weather will be at a place for today and the nine days after
 
 ## Build
 
-Needs the .NET SDK of [global.json](global.json), Docker for the integration tests and Node.js 22 for the test of the image. The commands are in [AGENTS.md](AGENTS.md).
+Needs the .NET SDK of [global.json](global.json), Docker for the integration tests and Node.js 22 for the user interface and the test of the image. The commands are in [AGENTS.md](AGENTS.md).
 
 ## Run
 
@@ -25,12 +25,23 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 | `Auth__Agents__Address` | The address of `/mcp` as agents reach it, such as `https://weather.example/mcp`. A token issued for it opens `/mcp` and nothing else. Without this setting agents need a token for `Auth__Audience`. |
 | `Auth__Agents__Scope` | The scopes for agents. Without it those of `Auth__Scope`. |
 | `Load__Parallel` (16), `Load__Waiting` (100), `Load__TimeoutSeconds` (10) | How much the service does at the same time. It refuses the rest with `503` and `Retry-After`. |
-
 | `Map__TilesUrl`, `Map__GlyphsUrl` | Where the browser gets the map from. By default [OpenFreeMap](https://openfreemap.org), with vector tiles in the [schema of OpenMapTiles](https://openmaptiles.org/schema/). |
 | `Places__Address` | A place catalog, to find places by their name. It answers `/api/v1/places?q=&limit=` with `items` that have a `name`, a `position` with `lat` and `lon`, and maybe an `address` with `locality` and `country`. Without it the names of stations and of the places in forecasts are known. |
 | `Places__TokenAddress`, `Places__ClientId`, `Places__ClientSecret`, `Places__Scope` | Where the service gets its own token for the place catalog, with the grant `client_credentials` |
 
 The permissions are `wkp:read`, `wkp:edit` and `wkp:publish`. Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly.
+
+## User interface
+
+The service serves it at `/`. It looks up a place, searches for places, and lets people enter values and decide about deliveries, as far as their permissions allow. It speaks German and English.
+
+To work on it, run one of these in `app/ui` after `corepack enable` and `pnpm install`:
+
+| Command | Purpose |
+|---|---|
+| `pnpm dev` | With made-up data and no service. The cookie `mock-user` with `reader`, `editor` or `publisher` chooses who is signed in. |
+| `pnpm dev:api` | With the service on `http://localhost:5190` |
+| `pnpm theme` | With the Theme Editor, which writes `src/theme.json` and the styles for it |
 
 ## Data
 
@@ -115,6 +126,7 @@ Every value comes with its station or place, its distance, and its years or the 
 | `min…` and `max…` with `TemperatureMax`, `TemperatureMin`, `RainDayShare`, `RainAmount`, `SunshineHours`, `DayLength` | Limits for the values. The limits themselves are allowed. |
 | `temperature`, `sun`, `rain`, `heavyRain` | The same in words, such as `temperature=warm,hot`. `/api/v1/reference` lists them. |
 | `sort`, `limit` | `distance` or the name of a value, with `-` before it for the greatest first. Up to 50 results, 20 by default. |
+| `positions` | With `true` the answer has the positions of all stations that fit, and of those that lack a value, for a map. Up to 5,000 of each, spread over the area. |
 
 A result is a weather station with its own values, and no destination. Stations within 25 km and at a similar height share one result. A station that lacks a value of the search is no result, and the answer says how many of them there are.
 

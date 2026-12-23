@@ -38,6 +38,9 @@ public sealed record ClimateQuestion(int Month)
     public string? Sort { get; init; }
 
     public int? Limit { get; init; }
+
+    /// <summary>Whether the answer also says where all the stations are, such as for a map.</summary>
+    public bool Positions { get; init; }
 }
 
 public readonly record struct Limits(double? Min, double? Max)

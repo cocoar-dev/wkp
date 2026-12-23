@@ -20,10 +20,15 @@ public sealed record ClimateResult(
     string Station, double Lat, double Lon, double? Elevation, double? DistanceKm, TypicalValues Values, string Source, string StationId,
     IReadOnlyDictionary<string, ReferenceYears> Years, IReadOnlyList<EnteredValue> Entries, int Nearby);
 
+/// <summary>Where the stations are, each with its latitude and longitude. A large search leaves some of them out.</summary>
+/// <param name="Unknown">Those that could fit, but lack a value of the search.</param>
+public sealed record StationPositions(IReadOnlyList<IReadOnlyList<double>> Fitting, IReadOnlyList<IReadOnlyList<double>> Unknown);
+
 /// <param name="Stations">How many stations fit, together with those that are only counted as nearby.</param>
 /// <param name="Unknown">How many stations could fit, but lack a value of the search.</param>
+/// <param name="Positions">Only when the question asks for them.</param>
 public sealed record ClimateSearchAnswer(
-    int Month, IReadOnlyList<ClimateResult> Results, int Stations, int Unknown, IReadOnlyList<Note> Notes, IReadOnlyList<SourceInfo> Sources);
+    int Month, IReadOnlyList<ClimateResult> Results, int Stations, int Unknown, IReadOnlyList<Note> Notes, IReadOnlyList<SourceInfo> Sources, StationPositions? Positions = null);
 
 /// <summary>Finds where the weather of a month is typically as somebody wants it, by the stations' own values.</summary>
 public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimeProvider clock)
@@ -32,6 +37,7 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
     private const double SamePlaceMetres = 25_000;
 
     private const double EarthMetres = 6_371_000;
+    private const int MaxPositions = 5_000;
 
     public async Task<ClimateSearchAnswer> Find(ClimateQuestion question, Language language, CancellationToken cancellationToken)
     {
@@ -65,8 +71,17 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
                     .. results.Any(r => entered[r.Station.Id].Any()) ? [Notes.Entered(language)] : (Note[])[],
                     .. older.Count == 0 ? [] : (Note[])[Notes.OlderYears(older, language)],
                 ],
-                await sources.Named(snapshot, results.Where(r => years.Exists(y => y.Point == r.Station.Id)).Select(r => r.Station.Source)));
+                await sources.Named(snapshot, results.Where(r => years.Exists(y => y.Point == r.Station.Id)).Select(r => r.Station.Source)),
+                question.Positions ? new(Positions(fitting), Positions(allowed.Except(fitting))) : null);
         }, cancellationToken);
+
+        // What is left out is missing everywhere alike, and not in one part of the world.
+        static IReadOnlyList<double>[] Positions(IEnumerable<Station> stations)
+        {
+            var all = stations.OrderBy(s => s.Id).ToList();
+            var shown = Math.Min(all.Count, MaxPositions);
+            return [.. Enumerable.Range(0, shown).Select(i => all[(int)((long)i * all.Count / shown)]).Select(s => (IReadOnlyList<double>)[Math.Round(s.Lat, 3), Math.Round(s.Lon, 3)])];
+        }
     }
 
     /// <summary>All stations in the area with their values of the month.</summary>

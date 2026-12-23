@@ -35,7 +35,7 @@ public sealed class PlaceTests(DatabaseServer server) : IAsyncLifetime
     public async Task A_catalog_is_asked_with_a_token_of_the_service()
     {
         var catalog = new Catalog();
-        await using var host = Host(catalog);
+        await using var host = await Host(catalog);
         using var reader = host.User("read");
         for (var i = 0; i < 2; i++)
         {
@@ -56,7 +56,7 @@ public sealed class PlaceTests(DatabaseServer server) : IAsyncLifetime
     [InlineData(HttpStatusCode.OK, """{"items":[{"name":"Nowhere","position":{"lat":91,"lon":0}}]}""")]
     public async Task When_the_catalog_fails_the_store_still_answers(HttpStatusCode status, string body)
     {
-        await using var host = Host(new Catalog { Status = status, Body = body });
+        await using var host = await Host(new Catalog { Status = status, Body = body });
         using var reader = host.User("read");
         var answer = (await reader.GetFromJsonAsync<PlacesAnswer>("/api/v1/places?q=hill", PlatformTests.Json))!;
         Assert.Equal((CatalogState.Unavailable, 3), (answer.Catalog, answer.Places.Count));
@@ -81,21 +81,26 @@ public sealed class PlaceTests(DatabaseServer server) : IAsyncLifetime
         }
     }
 
-    private PlatformHost Host(Catalog catalog) => new(_platform.ConnectionString)
+    private async Task<PlatformHost> Host(Catalog catalog)
     {
-        Configure = services =>
+        var host = new PlatformHost(_platform.ConnectionString)
         {
-            services.AddSingleton(new PlaceCatalogSettings
+            Configure = services =>
             {
-                Address = "https://places.example/",
-                TokenAddress = "https://id.example/token",
-                ClientId = "wkp",
-                ClientSecret = "secret",
-                Scope = "places",
-            });
-            services.AddHttpClient(PlaceCatalog.Client).ConfigurePrimaryHttpMessageHandler(() => catalog);
-        },
-    };
+                services.AddSingleton(new PlaceCatalogSettings
+                {
+                    Address = "https://places.example/",
+                    TokenAddress = "https://id.example/token",
+                    ClientId = "wkp",
+                    ClientSecret = "secret",
+                    Scope = "places",
+                });
+                services.AddHttpClient(PlaceCatalog.Client).ConfigurePrimaryHttpMessageHandler(() => catalog);
+            },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await host.WaitUntilReady()).StatusCode);
+        return host;
+    }
 
     private sealed class Catalog : HttpMessageHandler
     {
