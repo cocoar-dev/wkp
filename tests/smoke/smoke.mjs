@@ -105,14 +105,24 @@ try {
   assert.deepEqual((await json(await get("/api/v1/me", reader), 200)).permissions, ["read"]);
   passed("401 without a valid token");
 
-  // The store is empty, and the service says so.
+  // The store has no data, and the service says so.
   const data = async () => json(await get("/health/data", reader), 200);
-  assert.deepEqual(await json(await get("/api/v1/reference", reader), 200), {sources: []});
   assert.equal((await data()).status, "empty");
-  await docker("exec", database, "psql", "-U", "postgres", "-d", "wkp", "-c",
-    `insert into weather.source (key, name, kind, license, license_url, license_checked_on, overdue_after_hours)
-     values ('example', 'Example', 'typical', 'Example-1.0', 'https://license.example', '2026-01-01', 24)`);
-  assert.deepEqual((await json(await get("/api/v1/reference", reader), 200)).sources.map(source => source.key), ["example"]);
+  const known = ["dwd-climat", "dwd-mosmix", "ecmwf-open-data", "ghcn-daily"];
+  assert.deepEqual((await json(await get("/api/v1/reference", reader), 200)).sources.map(source => source.key), known);
+
+  // From the intake to an answer, with the command that an operator uses.
+  const last = new Date().getUTCFullYear() - 1;
+  await docker("exec", database, "psql", "-U", "postgres", "-d", "wkp", "-v", "ON_ERROR_STOP=1", "-c",
+    `insert into intake.delivery (source_key, release, tool, retrieved_at) values ('dwd-climat', 'example', 'smoke', now());
+     insert into intake.point values (1, 'a', 'station', 'Example', 48, 16, 200);
+     insert into intake.typical values (1, 'a', 'temperature_max', array_fill(21.5::real, array[12]), ${last - 9}, ${last}, 10);
+     update intake.delivery set completed_at = now(), point_count = 1, value_count = 1`);
+  await docker("exec", platform, "dotnet", "Wkp.Platform.dll", "publish", "--source", "dwd-climat");
+  const year = await json(await get("/api/v1/climate?lat=48.1&lon=16&elevation=210", reader), 200);
+  assert.deepEqual(year.months.map(month => month.values.temperatureMax), Array(12).fill(21.5));
+  const found = await json(await get("/api/v1/climate/search?month=5&minTemperatureMax=20", reader), 200);
+  assert.deepEqual(found.results.map(result => result.station), ["Example"]);
   passed("answers from its store");
 
   // Agents
@@ -134,13 +144,28 @@ try {
   const answer = await ask(agent);
   assert.equal(answer.status, 200);
   const {result} = JSON.parse((await answer.text()).match(/^data: (.+)$/m)[1]);
-  assert.deepEqual(result.structuredContent.sources.map(source => source.name), ["Example"]);
+  assert.deepEqual(result.structuredContent.sources.map(source => source.name), ["DWD CLIMAT", "DWD MOSMIX", "ECMWF Open Data", "GHCN-Daily"]);
   passed("an agent finds the sign-in, and with a token the sources");
+
+  // The user interface
+  const page = await get("/");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /^text\/html/);
+  const script = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(script, "the page has no script");
+  const scripts = (await docker("exec", platform, "ls", "wwwroot/assets")).split("\n").filter(name => /\.m?js$/.test(name)).map(name => `/assets/${name}`);
+  assert.ok(scripts.includes(script), "the script of the page is not in the image");
+  assert.ok(scripts.some(name => name.endsWith(".mjs")), "the image misses the worker of the map");
+  // The browser refuses a script with any other type, and the map stays empty.
+  for (const name of scripts) assert.match((await get(name)).headers.get("content-type"), /javascript/, name);
+  assert.match((await get("/some/page")).headers.get("content-type"), /^text\/html/);
+  assert.doesNotMatch((await get("/api/v1/unknown", reader)).headers.get("content-type") ?? "", /html/);
+  passed("serves the user interface, but not in place of the API");
 
   await docker("restart", platform);
   await findOrigin();
   await ready();
-  assert.deepEqual((await data()).sources.map(source => source.key), ["example"]);
+  assert.deepEqual((await data()).sources.map(source => source.release), ["example", undefined, undefined, undefined]);
   passed("keeps its data over a restart");
 } catch (error) {
   console.error(`\nFAILED: ${error.stack}`);

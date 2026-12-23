@@ -1,8 +1,10 @@
 using Npgsql;
+using Wkp.Platform.Importing;
 using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Hosting;
 
+/// <summary>What the service and the command line share.</summary>
 internal static class StoreServices
 {
     public static IServiceCollection AddStore(this IServiceCollection services) => services
@@ -10,7 +12,14 @@ internal static class StoreServices
         .AddSingleton(provider => Database(provider.GetRequiredService<ConnectionStrings>().Weather, provider.GetRequiredService<LoadSettings>()))
         .AddSingleton(Migration.All)
         .AddSingleton<WeatherReader>()
-        .AddSingleton<Sources>();
+        .AddSingleton<WeatherWriter>()
+        .AddSingleton<Sources>()
+        .AddSingleton<SourceHistory>()
+        .AddSingleton<Deliveries>()
+        .AddSingleton<DeliveryComparison>()
+        .AddSingleton<DeliverySealer>()
+        .AddSingleton<DeliveryPublisher>()
+        .AddSingleton<ForecastPublisher>();
 
     private static NpgsqlDataSource Database(string? connection, LoadSettings load)
     {

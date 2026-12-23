@@ -1,8 +1,18 @@
 using Wkp.Platform.Agents;
 using Wkp.Platform.Api;
+using Wkp.Platform.Climate;
+using Wkp.Platform.Editing;
+using Wkp.Platform.Forecasts;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Importing;
+using Wkp.Platform.Places;
 using Wkp.Platform.Store;
+
+if (args is ["publish", ..])
+{
+    return await PublishCommand.Run(args[1..], Console.Out);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(kestrel =>
@@ -12,13 +22,23 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 });
 
 var settings = builder.Services.AddSettings();
+var map = settings.GetConfig<MapSettings>()!;
 builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 
 builder.Services.AddLog()
     .AddStore()
+    .AddPlaces()
+    .AddSingleton<TypicalWeather>()
+    .AddSingleton<PlaceWeather>().AddSingleton<ClimateSearch>()
+    .AddSingleton<WeatherQuestions>()
+    .AddSingleton<EntryReader>()
+    .AddSingleton<EntryEditor>()
+    .AddSingleton<ValueInspection>()
+    .AddSingleton<Turns>()
     .AddSingleton<DatabaseState>()
     .AddSingleton<DatabaseProbe>()
-    .AddHostedService<DatabaseStartup>();
+    .AddHostedService<DatabaseStartup>()
+    .AddHostedService<ForecastArrival>();
 
 builder.Services.ConfigureHttpJsonOptions(json => ApiJson.Configure(json.SerializerOptions));
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
@@ -36,10 +56,15 @@ builder.Services.AddAgents();
 
 var app = builder.Build();
 
+// Refuses to start with an address that would send its secret unprotected.
+_ = app.Services.GetRequiredService<PlaceCatalog>();
+
 app.UseRequestLog();
-app.UseSecurityHeaders();
+app.UseSecurityHeaders(map);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseDefaultFiles();
+app.UseStaticFiles(WebDefaults.Files);
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -53,9 +78,11 @@ app.UseLoadLimit();
 app.MapHealth();
 app.MapIdentity();
 app.MapWeather();
+app.MapEntries();
+app.MapDeliveries();
 app.MapAgents();
 app.MapOpenApi("/api/{documentName}/openapi.json").RequireAuthorization(Permissions.Read);
-app.MapFallback("{**path}", IResult () => throw ProblemException.NotFound("There is no such address.")).AllowAnonymous();
+app.MapUserInterface();
 
 app.Run();
 

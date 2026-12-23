@@ -58,10 +58,18 @@ public sealed class HostingTests(DatabaseServer server)
         await using var host = new PlatformHost("Host=127.0.0.1;Port=9")
         {
             Auth = new() { Authority = Missing, Audience = PlatformHost.Audience, ClientId = "wkp-ui" },
-            Configure = services => services.Configure<JwtBearerOptions>("Bearer", o => o.Configuration = null),
+            Configure = services => services.ConfigureAll<JwtBearerOptions>(o => o.Configuration = null),
         };
+        // Nobody knows whether this token is good. With 401 its owner would take it for refused.
         using var client = host.User("read");
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/me")).StatusCode);
+        foreach (var answer in new[] { await client.GetAsync("/api/v1/me"), await client.PostAsync("/mcp", null) })
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.StatusCode);
+            Assert.Contains("The identity provider is not available.", await answer.Content.ReadAsStringAsync());
+        }
+
+        using var nobody = host.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync("/api/v1/me")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/auth/sign-in")).StatusCode);
         Assert.DoesNotContain(Missing, host.Log.All);
     }

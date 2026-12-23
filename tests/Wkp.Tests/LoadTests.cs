@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
+using Wkp.Platform.Api;
 using Wkp.Platform.Hosting;
 using ModelContextProtocol.Protocol;
 using Npgsql;
@@ -41,6 +43,30 @@ public sealed class LoadTests(DatabaseServer server)
     }
 
     [Fact]
+    public async Task Each_of_several_questions_takes_a_turn()
+    {
+        await using var database = await NewDatabase();
+        await using var host = await Start(database.ConnectionString, new() { Parallel = 1, Waiting = 0, TimeoutSeconds = 60 });
+        using var client = host.User("read");
+        var day = DateOnly.FromDateTime(host.Clock.GetUtcNow().UtcDateTime).AddDays(20);
+        var questions = Enumerable.Repeat(new { lat = 48, lon = 16, from = day, until = day }, 3);
+        Task<HttpResponseMessage> asked;
+        await using (await Block(database))
+        {
+            asked = client.PostAsJsonAsync("/api/v1/weather/query", new { questions });
+            await UntilWaiting(database, asked);
+
+            // The one that waits has the only turn.
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync(Question)).StatusCode);
+        }
+
+        var results = (await (await asked).Content.ReadFromJsonAsync<WeatherQueryAnswer>(PlatformTests.Json))!.Results;
+        Assert.Contains(results, r => r.Answer is not null);
+        Assert.All(results.Where(r => r.Answer is null), r => Assert.Equal((503, "unavailable"), (r.Error!.Status, r.Error.Code)));
+        Assert.Contains(results, r => r.Error is not null);
+    }
+
+    [Fact]
     public async Task A_question_ends_after_its_time()
     {
         await using var database = await NewDatabase();
@@ -63,18 +89,15 @@ public sealed class LoadTests(DatabaseServer server)
     {
         await using var database = await NewDatabase();
         await using var host = await Start(database.ConnectionString, new() { Parallel = 1, Waiting = 0, TimeoutSeconds = 5 });
-        using var client = host.User("read");
+        // Nothing may wait here, so each request has to come after the end of the one before.
+        using var client = host.CreateDefaultClient(new Uri("https://localhost"), new WholeAnswers());
+        client.DefaultRequestHeaders.Authorization = new("Bearer", PlatformHost.Token(["read"]));
         await using var agent = await host.Agent(client, version);
         await using (await Block(database))
         {
             var asked = agent.CallToolAsync("get_coverage").AsTask();
             // From here on it has the only turn.
-            await using var waiting = database.CreateCommand("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
-            while ((long)(await waiting.ExecuteScalarAsync())! == 0)
-            {
-                Assert.False(asked.IsCompleted);
-                await Task.Delay(20);
-            }
+            await UntilWaiting(database, asked);
 
             var refused = await Assert.ThrowsAsync<HttpRequestException>(() => agent.CallToolAsync("get_coverage").AsTask());
             Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
@@ -142,6 +165,34 @@ public sealed class LoadTests(DatabaseServer server)
         await using var command = new NpgsqlCommand("begin; lock table weather.source in access exclusive mode", connection);
         await command.ExecuteNonQueryAsync();
         return connection;
+    }
+
+    /// <summary>Until the question waits in the database. The service also looks for new forecasts there, which does not count.</summary>
+    private static async Task UntilWaiting(NpgsqlDataSource database, Task asked)
+    {
+        await using var waiting = database.CreateCommand("""
+            select count(*) from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock' and query not like '%intake.delivery%'
+            """);
+        while ((long)(await waiting.ExecuteScalarAsync())! == 0)
+        {
+            Assert.False(asked.IsCompleted);
+            await Task.Delay(20);
+        }
+    }
+
+    /// <summary>
+    /// Hands out an answer once the service is done with the request. An agent reads its answer as it comes, and its next request would
+    /// otherwise meet the turn that the one before is about to give back.
+    /// </summary>
+    private sealed class WholeAnswers : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var answer = await base.SendAsync(request, cancellationToken);
+            await answer.Content.LoadIntoBufferAsync(cancellationToken);
+            return answer;
+        }
     }
 
     /// <summary>A line to the database that can stop to carry anything, without being closed.</summary>

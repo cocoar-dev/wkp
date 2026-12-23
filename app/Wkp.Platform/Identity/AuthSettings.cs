@@ -18,6 +18,12 @@ public sealed record AuthSettings
     /// <summary>Scopes to ask for at the sign-in, separated by spaces.</summary>
     public string Scope { get; init; } = "openid profile";
 
+    /// <summary>
+    /// Whether people sign in on a page of this service, with a code by e-mail or a passkey, instead of the page of the provider. Only
+    /// Modgud offers what this needs.
+    /// </summary>
+    public bool OwnPage { get; init; }
+
     /// <summary>The claim with the permissions. Those in <c>resource_access</c> for the audience count as well.</summary>
     public string PermissionClaim { get; init; } = "permission";
     public PermissionValues Permissions { get; init; } = new();
@@ -49,6 +55,11 @@ public sealed record AuthSettings
         if (string.IsNullOrWhiteSpace(Audience))
         {
             throw new InvalidOperationException("Auth:Audience is missing. Without it a token for any other service would be accepted.");
+        }
+
+        if (OwnPage && (string.IsNullOrWhiteSpace(ClientId) || string.IsNullOrWhiteSpace(ClientSecret)))
+        {
+            throw new InvalidOperationException("Auth:OwnPage needs Auth:ClientId and Auth:ClientSecret.");
         }
 
         if (Agents.Address is not null && !Agents.HasValidAddress)

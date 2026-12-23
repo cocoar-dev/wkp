@@ -1,7 +1,13 @@
 # Build output
 bin/
 obj/
+dist/
+wwwroot/
+node_modules/
 TestResults/
+test-results/
+playwright-report/
+*.tsbuildinfo
 *.user
 *.log
 

@@ -1,5 +1,12 @@
-# The one container of the platform. The context is the root of the repository:
+# The one container of the platform: HTTP API and user interface. The context is the root of the repository:
 #   docker build -f app/docker/Dockerfile -t wkp:local .
+
+FROM node:22-slim AS ui
+ENV CI=true
+RUN corepack enable
+WORKDIR /src
+COPY app/ui/ ./
+RUN pnpm install --frozen-lockfile && pnpm build
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS platform
 ARG VERSION=0.0.0
@@ -14,6 +21,7 @@ RUN dotnet publish app/Wkp.Platform/Wkp.Platform.csproj -c Release -o /out --no-
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=platform /out ./
+COPY --from=ui /src/dist ./wwwroot/
 ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER $APP_UID

@@ -5,8 +5,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Cocoar.Configuration.Providers;
 using Cocoar.Configuration.Testing;
+using Wkp.Platform.Climate;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Importing;
 using Wkp.Tests;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -167,7 +169,7 @@ public class PlatformHost(string connection, string environment = "Production") 
     }
 }
 
-/// <summary>A running service with an empty store.</summary>
+/// <summary>A running service with a store that knows no weather yet.</summary>
 public sealed class Platform(DatabaseServer server) : IAsyncLifetime
 {
     private NpgsqlDataSource _database = null!;
@@ -218,11 +220,126 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
         values ('{source}', 'Source {source}', '{kind}', 'Example-1.0', 'https://license.example', 'Data: {source}', '2026-01-01', 24)
         on conflict do nothing;
         with revision as (insert into weather.revision (actor, action) values ('test', 'import') returning id)
-        insert into weather.delivery (source_key, release, issued_at, retrieved_at, published_revision)
-        select '{source}', '{release}', now() - {(issuedHours is { } hours ? Hours(hours) : "null::interval")}, now() - {Hours(ageHours)}, id from revision
+        insert into weather.delivery (source_key, release, issued_at, retrieved_at, status, published_revision)
+        select '{source}', '{release}', now() - {(issuedHours is { } hours ? Hours(hours) : "null::interval")}, now() - {Hours(ageHours)}, 'published', id from revision
         """);
 
+    /// <summary>What an import tool leaves in the intake.</summary>
+    /// <param name="series">The quantity, the station with its position and elevation, the same value for every month, and the years.</param>
+    /// <returns>The identifier in the intake.</returns>
+    internal async Task<long> Fill(string source, params IReadOnlyList<Row> series)
+    {
+        var id = await Scalar<long>($"insert into intake.delivery (source_key, release, tool, retrieved_at) values ('{source}', 'r', 'test', now()) returning id");
+        foreach (var (station, rows) in series.GroupBy(s => s.Station).Select(g => (g.Key, g.ToList())))
+        {
+            var (lat, lon, elevation) = (rows[0].Lat, rows[0].Lon, rows[0].Elevation);
+            await Execute(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+                insert into intake.point (delivery_id, external_id, kind, name, lat, lon, elevation)
+                values ({id}, '{station}', 'station', 'Station {station}', {lat}, {lon}, {(elevation is { } metres ? metres : (object)"null")})
+                """));
+            foreach (var row in rows)
+            {
+                var months = string.Join(',', (row.Months ?? [.. Enumerable.Repeat(row.Value, 12)]).Select(m => m.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                await Execute($"""
+                    insert into intake.typical (delivery_id, external_id, quantity, months, from_year, until_year, years)
+                    values ({id}, '{station}', '{row.Quantity}', string_to_array('{months}', ',')::real[],
+                      {row.From ?? Recent.From}, {row.Until ?? Recent.Until}, {row.Years})
+                    """);
+            }
+        }
+
+        await Execute($"""
+            update intake.delivery set completed_at = now(), point_count = (select count(*) from intake.point where delivery_id = {id}),
+              value_count = (select count(*) from intake.typical where delivery_id = {id}) where id = {id}
+            """);
+        return id;
+    }
+
+    /// <summary>What an import tool of a forecast leaves in the intake.</summary>
+    /// <param name="ageHours">How long ago the source computed it, by the clock of the service.</param>
+    internal async Task<long> FillForecast(string source, double ageHours, params IReadOnlyList<ForecastRow> rows)
+    {
+        var issued = Host.Clock.GetUtcNow().AddHours(-ageHours);
+        var id = await Scalar<long>(
+            $"insert into intake.delivery (source_key, release, tool, retrieved_at, issued_at) values ('{source}', 'r', 'test', '{issued:O}', '{issued:O}') returning id");
+        foreach (var row in rows)
+        {
+            await Execute(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+                insert into intake.point (delivery_id, external_id, kind, name, lat, lon, elevation)
+                values ({id}, '{row.Point}', '{(row.IsGrid ? "grid_cell" : "forecast_place")}', '{row.Point}', {row.Lat}, {row.Lon}, {row.Elevation});
+                insert into intake.forecast (delivery_id, external_id, first_day, condition, temperature_max, temperature_min, rain_probability, rain_amount, gust_max)
+                values ({id}, '{row.Point}', '{row.FirstDay ?? Today:yyyy-MM-dd}', {Array(row.Condition)}, {Array(row.Max)}, {Array(row.Min)}, {Array(row.Probability)}, {Array(row.Amount)},
+                  {Array(row.Gust)})
+                """));
+        }
+
+        await Execute($"update intake.delivery set completed_at = now(), point_count = {rows.Count}, value_count = {rows.Count} where id = {id}");
+        return id;
+
+        static string Array<T>(T[] values) => $"'{{{string.Join(',', values.Select(v => v is null ? "NULL" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)))}}}'";
+    }
+
+    /// <summary>Delivers a forecast and lets the service decide about it.</summary>
+    internal async Task Forecast(string source, double ageHours, params IReadOnlyList<ForecastRow> rows)
+    {
+        await FillForecast(source, ageHours, rows);
+        await Service<ForecastPublisher>().PublishAll(default);
+    }
+
+    /// <summary>Where all positions of the tests are.</summary>
+    internal DateOnly Today => PlaceTime.Today("Europe/Vienna", Host.Clock.GetUtcNow());
+
+    /// <summary>The last ten complete years.</summary>
+    internal static (int From, int Until) Recent => (DateTime.UtcNow.Year - 10, DateTime.UtcNow.Year - 1);
+
+    /// <summary>Delivers, seals and publishes with the code of the service.</summary>
+    internal async Task<long> Publish(string source, params IReadOnlyList<Row> series)
+    {
+        var id = await Service<DeliverySealer>().Seal(await Fill(source, series), "test", default);
+        await Service<DeliveryPublisher>().Publish(id, "test", force: false, null, default);
+        return id;
+    }
+
     private static string Hours(double hours) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{hours} * interval '1 hour'");
+}
+
+/// <summary>One quantity at one station.</summary>
+internal sealed record Row(string Quantity, float Value, string Station = "a", double Lat = 48, double Lon = 16, double? Elevation = 200)
+{
+    /// <summary>January to December. Without them every month has the same value.</summary>
+    public float[]? Months { get; init; }
+
+    public int? From { get; init; }
+
+    public int? Until { get; init; }
+
+    public int Years { get; init; } = 10;
+}
+
+/// <summary>The forecast of eleven days for a point.</summary>
+/// <param name="Warmest">Of the first day. Each further one is a degree warmer.</param>
+internal sealed record ForecastRow(string Point, float Warmest = 20, double Lat = 48, double Lon = 16, double Elevation = 200, bool IsGrid = false)
+{
+    private const int Days = 11;
+
+    public DateOnly? FirstDay { get; init; }
+
+    public string?[] Condition { get; init; } = Same<string?>("rain");
+
+    public float?[] Max { get; init; } = [.. Enumerable.Range(0, Days).Select(day => (float?)(Warmest + day))];
+
+    public float?[] Min { get; init; } = [.. Enumerable.Range(0, Days).Select(day => (float?)(Warmest + day - 10))];
+
+    public float?[] Probability { get; init; } = Same<float?>(0.4f);
+
+    public float?[] Amount { get; init; } = Same<float?>(2.5f);
+
+    public float?[] Gust { get; init; } = Same<float?>(12);
+
+    /// <summary>A value that the source does not have.</summary>
+    public static float?[] Unknown { get; } = new float?[Days];
+
+    public static T[] Same<T>(T value) => [.. Enumerable.Repeat(value, Days)];
 }
 
 /// <summary>Base of the tests of one database.</summary>

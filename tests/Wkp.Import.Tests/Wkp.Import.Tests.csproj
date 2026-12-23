@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit wants the token of the test passed on everywhere; tests here end by themselves. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../tools/Wkp.Import/Wkp.Import.csproj" />
+    <Content Include="../../database/migrations/*.sql" LinkBase="migrations" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../database/importer-role.sql" Link="importer-role.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

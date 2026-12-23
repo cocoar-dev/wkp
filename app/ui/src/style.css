@@ -1,0 +1,211 @@
+/* The look is the theme in coar-theme--wkp.css. Here is what a theme leaves to the app. */
+html {
+  /* The width of a toast is fixed in the library and wider than a phone. */
+  --coar-toast-width: min(380px, calc(100vw - 48px));
+
+  /* What the Theme Editor has no control for. */
+  --coar-text-placeholder: var(--coar-text-neutral-tertiary);
+
+  /* Behind the surfaces of a page. */
+  --canvas: light-dark(#eef2f3, #0f1829);
+  /* What is typical stands on a ground of its own. */
+  --typical: light-dark(#e6edee, #202d49);
+
+  /* One colour for each kind of value, told apart also by people who see colours differently. The accent is none of them. */
+  --wx-warm: light-dark(#c4532b, #d9683f);
+  --wx-rain: light-dark(#3b78c2, #4f8bd6);
+  --wx-sun: #b07c08;
+  /* A typical temperature is a wash of the same colour: no single day has it. */
+  --wx-warm-wash: color-mix(in oklab, var(--wx-warm) 30%, transparent);
+
+  --chart-land: light-dark(#f3f3ec, #1b2740);
+  --chart-water: light-dark(#d3e1e6, #0c1526);
+  --chart-shore: light-dark(#93aeb9, #35506d);
+  --chart-border: light-dark(#c9c8ba, #3a4968);
+  --chart-ink: light-dark(#1b2a4a, #e6ecf8);
+  --chart-paper: light-dark(#ffffff, #18233a);
+  --chart-text: light-dark(#5c6579, #93a1c0);
+  --chart-halo: light-dark(#f8f8f3, #141e33);
+}
+
+.dark-mode {
+  --coar-surface-input: var(--canvas);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--coar-text-neutral-primary);
+  font: 16px/1.5 var(--coar-body-base-family);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+/* The title typeface belongs to the names of places and to headings. */
+h1,
+.title-page {
+  font: 560 clamp(28px, 4cqi, 40px) / 1.1 var(--coar-font-family-title);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+h2,
+.title-section {
+  font: 560 22px/1.25 var(--coar-font-family-title);
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  font: 600 15px/1.4 var(--coar-body-base-family);
+}
+
+.place-name {
+  font-family: var(--coar-font-family-title);
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+a {
+  color: var(--coar-text-accent-primary);
+}
+
+.muted {
+  color: var(--coar-text-neutral-secondary);
+}
+
+.small {
+  font-size: 14px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel {
+  padding: var(--coar-spacing-l);
+  border-radius: var(--coar-radius-xl);
+  background: var(--coar-background-neutral-primary);
+}
+
+/* A button or a link that looks like the text or the value it is. */
+.plain {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.plain.place-name {
+  font-family: var(--coar-font-family-title);
+  font-weight: 560;
+}
+
+:is(.plain, a, summary):focus-visible {
+  border-radius: var(--coar-radius-s);
+  outline: var(--coar-focus-width) solid var(--coar-focus-color);
+  outline-offset: 2px;
+}
+
+.coar-button--secondary:not(:disabled) {
+  color: var(--coar-text-neutral-primary);
+}
+
+.coar-tag.coar-tag {
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* A page that scrolls. The parts of it adapt to its width, not to the one of the window. */
+.page {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  container: page / inline-size;
+}
+
+.page > .content {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--coar-spacing-xl) var(--coar-spacing-l) 72px;
+}
+
+@container page (max-width: 720px) {
+  .page > .content {
+    padding: var(--coar-spacing-l) var(--coar-spacing-m) var(--coar-spacing-xl);
+  }
+
+  .panel {
+    padding: var(--coar-spacing-m);
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--chart-land) 80%, transparent) !important;
+  color: var(--chart-text) !important;
+  font: 11px/1.4 var(--coar-body-base-family) !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: inherit !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

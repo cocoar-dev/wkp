@@ -34,7 +34,7 @@ public sealed record LoadSettings
 internal static class Load
 {
     /// <summary>For endpoints that only read. They end after the time of the settings.</summary>
-    public static RouteGroupBuilder LimitQuestions(this RouteGroupBuilder group) => group.WithMetadata(new Limit(EndsItself: false));
+    public static RouteGroupBuilder LimitQuestions(this RouteGroupBuilder group) => group.WithMetadata(new Limit());
 
     /// <summary>
     /// For endpoints that only read, but begin their answer before the work: it is too late for another status then. They get the
@@ -42,14 +42,14 @@ internal static class Load
     /// </summary>
     public static RouteGroupBuilder LimitCalls(this RouteGroupBuilder group) => group.WithMetadata(new Limit(EndsItself: true));
 
+    /// <summary>For endpoints that answer several questions at once. Each question takes one of the <see cref="Turns"/>, so the request takes none.</summary>
+    public static RouteHandlerBuilder LimitEachQuestion(this RouteHandlerBuilder endpoint) => endpoint.WithMetadata(new Limit(TakesTurnsItself: true));
+
     /// <summary>Comes after the authorization: only who may ask gets a turn.</summary>
     public static void UseLoadLimit(this WebApplication app)
     {
         var settings = app.Services.GetRequiredService<LoadSettings>().Validate();
-        // First the caller and then all: who waits for its own requests does not hold a turn of the others.
-        var turns = PartitionedRateLimiter.CreateChained(
-            Limiter(caller => caller, settings.ParallelOfCaller, settings.WaitingOfCaller), Limiter(_ => "", settings.Parallel, settings.Waiting));
-        app.Lifetime.ApplicationStopped.Register(turns.Dispose);
+        var turns = app.Services.GetRequiredService<Turns>();
         app.Use(async (http, next) =>
         {
             if (http.GetEndpoint()?.Metadata.GetMetadata<Limit>() is not { } limit)
@@ -64,12 +64,7 @@ internal static class Load
             end.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
             try
             {
-                using var turn = await turns.AcquireAsync(http.User.FindFirstValue("sub") ?? "", cancellationToken: end.Token);
-                if (!turn.IsAcquired)
-                {
-                    throw ProblemException.Unavailable("Too many requests at the same time. Try again in a moment.");
-                }
-
+                using var turn = limit.TakesTurnsItself ? null : await turns.Take(http.User, end.Token);
                 if (limit.EndsItself)
                 {
                     http.Features.Set(deadline);
@@ -92,11 +87,34 @@ internal static class Load
         });
     }
 
+    private sealed record Limit(bool EndsItself = false, bool TakesTurnsItself = false);
+}
+
+/// <summary>The right to ask the store something. There are only so many at the same time.</summary>
+public sealed class Turns(LoadSettings settings) : IDisposable
+{
+    /// <summary>First the caller and then all: who waits for its own requests does not hold a turn of the others.</summary>
+    private readonly PartitionedRateLimiter<string> _limiter = PartitionedRateLimiter.CreateChained(
+        Limiter(caller => caller, settings.ParallelOfCaller, settings.WaitingOfCaller), Limiter(_ => "", settings.Parallel, settings.Waiting));
+
+    /// <returns>The turn, which ends when it is disposed.</returns>
+    public async Task<IDisposable> Take(ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var turn = await _limiter.AcquireAsync(user.FindFirstValue("sub") ?? "", cancellationToken: cancellationToken);
+        if (turn.IsAcquired)
+        {
+            return turn;
+        }
+
+        turn.Dispose();
+        throw ProblemException.Unavailable("Too many requests at the same time. Try again in a moment.");
+    }
+
+    public void Dispose() => _limiter.Dispose();
+
     private static PartitionedRateLimiter<string> Limiter(Func<string, string> share, int parallel, int waiting) =>
         PartitionedRateLimiter.Create<string, string>(caller => RateLimitPartition.GetConcurrencyLimiter(
             share(caller), _ => new() { PermitLimit = parallel, QueueLimit = waiting, QueueProcessingOrder = QueueProcessingOrder.OldestFirst }));
-
-    private sealed record Limit(bool EndsItself);
 }
 
 /// <param name="Token">Ends the work, because its time is over or because nobody waits for it any more.</param>

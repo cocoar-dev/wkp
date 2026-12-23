@@ -16,7 +16,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
 {
     private IEnumerable<(string Method, string Path, RouteEndpoint Endpoint)> Endpoints() =>
         from endpoint in Platform.Service<IEnumerable<EndpointDataSource>>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{documentName}", "v1")
+        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{documentName}", "v1").Replace("{id:long}", "1").Replace("{id:guid}", Guid.Empty.ToString())
         where path.StartsWith("/api/", StringComparison.Ordinal) && !path.Contains("**")
         from method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods
         select (method, path, endpoint);
@@ -127,15 +127,50 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
         Assert.True(description.GetProperty("components").GetProperty("schemas").TryGetProperty("SourceInfo", out _));
     }
 
+    [Theory]
+    [InlineData("weather?lat=48.123,5&lon=16&from=2099-01-01&until=2099-01-02")]
+    [InlineData("weather?lat=48.123x&lon=16&from=2099-01-01&until=2099-01-02")]
+    [InlineData("weather?lat=48.123&lon=16&from=2099-01-01&until=48.123")]
+    [InlineData("weather?lat=48.123&lon=181&from=2099-01-01&until=2099-01-02")]
+    [InlineData("weather?lat=48.123&lon=16&from=2099-01-01&until=2098-01-01")]
+    [InlineData("weather?lat=48.123&lon=16&from=2099-01-01&until=2099-03-04")]
+    [InlineData("weather?lat=48.123&lon=16&from=2099-01-01")]
+    [InlineData("climate?lat=NaN&lon=48.123")]
+    [InlineData("climate?lat=48.123&lon=16&elevation=NaN")]
+    [InlineData("climate?lat=48.123&lon=16&elevation=9001")]
+    [InlineData("climate?lat=48.123&lon=16&elevation=1,5")]
+    [InlineData("climate?lat=48.123&lon=16&lang=48.123")]
+    public async Task A_wrong_question_is_not_repeated_anywhere(string question)
+    {
+        var answer = await Reader.GetAsync($"/api/v1/{question}");
+        var body = await answer.Content.ReadAsStringAsync();
+        await Fails(answer, HttpStatusCode.BadRequest, "invalid");
+        Assert.All(new[] { "48.123", "2099", "2098", "181" }, value => Assert.DoesNotContain(value, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString()));
+        Assert.DoesNotContain("48.123", Platform.Host.Log.All);
+        Assert.DoesNotContain("2099", Platform.Host.Log.All);
+    }
+
     [Fact]
     public async Task Every_answer_carries_the_security_headers()
     {
         var headers = (await Reader.GetAsync("/api/v1/me")).Headers;
-        Assert.StartsWith("default-src 'none';", headers.GetValues("Content-Security-Policy").Single());
+        var policy = headers.GetValues("Content-Security-Policy").Single();
+        Assert.StartsWith("default-src 'self'; script-src 'self';", policy);
+        Assert.Contains("connect-src 'self' https://tiles.openfreemap.org;", policy);
+        Assert.Contains("frame-ancestors 'none'", policy);
         Assert.Equal("nosniff", headers.GetValues("X-Content-Type-Options").Single());
         Assert.True(headers.CacheControl!.NoStore);
         // The exception handler starts the answer anew.
         Assert.True((await Reader.GetAsync("/api/v1/nothing")).Headers.Contains("Content-Security-Policy"));
+    }
+
+    [Fact]
+    public async Task What_belongs_to_the_service_never_answers_with_the_page()
+    {
+        foreach (var path in new[] { "/api/nothing", "/auth/nothing", "/health/nothing", "/mcp/nothing", "/.well-known/nothing" })
+        {
+            await Fails(await Reader.GetAsync(path), HttpStatusCode.NotFound, "not_found");
+        }
     }
 
     [Theory]

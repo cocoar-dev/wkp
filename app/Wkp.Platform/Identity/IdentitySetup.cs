@@ -16,6 +16,9 @@ internal static class IdentitySetup
     public const string Cookie = "cookie";
     public const string Provider = "oidc";
 
+    /// <summary>The cookie of a session in the browser.</summary>
+    public const string SessionName = "__Host-wkp";
+
     /// <summary>Bearer tokens at the endpoint for agents, which may have been issued for its address alone.</summary>
     private const string Agent = "agent";
 
@@ -25,14 +28,19 @@ internal static class IdentitySetup
     private const string ChangeHeader = "X-WKP-Request";
 
     private static readonly string[] Algorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
-    private static readonly TimeSpan Session = TimeSpan.FromHours(8);
+
+    /// <summary>How long a session holds after its last use when the provider is asked in between.</summary>
+    private static readonly TimeSpan Lasting = TimeSpan.FromDays(30);
+
+    /// <summary>How long a session holds whose permissions nobody can ask for again. Whoever leaves the browser open signs in again on the next day.</summary>
+    private static readonly TimeSpan Unasked = TimeSpan.FromHours(8);
 
     public static void AddIdentity(this WebApplicationBuilder builder, AuthSettings settings)
     {
         settings.Validate(builder.Environment);
         var permissions = new Permissions(settings);
         builder.Services.AddSingleton(permissions);
-        // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
+        // For the way to the provider and back. A session needs no key of the service, see SessionStore.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
         var authorization = builder.Services.AddAuthorizationBuilder();
@@ -63,16 +71,23 @@ internal static class IdentitySetup
         }
 
         var authentication = builder.Services.AddAuthentication(Any)
-            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) ? Cookie : Bearer)
-            .AddJwtBearer(Bearer, o => AcceptTokens(o, settings.Authority, settings.Audience))
+            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) && !SignInPage.SignsIn(http) ? Cookie : Bearer)
+            .AddJwtBearer(Bearer, o =>
+            {
+                AcceptTokens(o, settings.Authority, settings.Audience);
+                o.Events = new() { OnAuthenticationFailed = SayWhenKeysAreMissing };
+            })
             .AddJwtBearer(Agent, o =>
             {
                 AcceptTokens(o, settings.Authority, settings.Audience, settings.Agents.Address);
                 o.Events = AgentSignIn.Answers(settings);
+                o.Events.OnAuthenticationFailed = SayWhenKeysAreMissing;
             });
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
+            builder.Services.AddSingleton<ProviderClient>().AddSingleton<SessionStore>().AddSingleton<Sessions>().AddSingleton<SignInLimits>();
+            builder.Services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<Sessions>((o, sessions) => o.SessionStore = sessions);
         }
     }
 
@@ -85,7 +100,7 @@ internal static class IdentitySetup
         var changes = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
         if (changes && !HasToken(http) && http.Request.Headers[ChangeHeader] != "1")
         {
-            throw new ProblemException(StatusCodes.Status403Forbidden, "forbidden", $"A change needs the header '{ChangeHeader}: 1'.");
+            throw new ProblemException(StatusCodes.Status403Forbidden, "forbidden", $"Without a token this request needs the header '{ChangeHeader}: 1'.");
         }
 
         await next(http);
@@ -127,6 +142,8 @@ internal static class IdentitySetup
 
             return Results.NoContent();
         }).AllowAnonymous().ExcludeFromDescription();
+
+        app.MapSignInPage(settings);
     }
 
     /// <summary>Only a path of this site, so that a link to the sign-in cannot lead somewhere else.</summary>
@@ -135,6 +152,28 @@ internal static class IdentitySetup
 
     private static bool HasToken(HttpContext http) =>
         http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Without the keys of the provider nobody knows whether a token is good. A client that hears 401 takes it for refused and may sign its
+    /// person out.
+    /// </summary>
+    private static async Task SayWhenKeysAreMissing(Microsoft.AspNetCore.Authentication.JwtBearer.AuthenticationFailedContext context)
+    {
+        // Which check fails first without them depends on the library. With the keys at hand this asks nobody.
+        if (context.Exception is ProblemException || context.Options.ConfigurationManager is not { } provider)
+        {
+            return;
+        }
+
+        try
+        {
+            await provider.GetConfigurationAsync(context.HttpContext.RequestAborted).WaitAsync(TimeSpan.FromSeconds(3), context.HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or HttpRequestException or TimeoutException)
+        {
+            throw ProviderUnavailable();
+        }
+    }
 
     private static void AcceptTokens(JwtBearerOptions options, string? authority, params string?[] audiences)
     {
@@ -151,14 +190,26 @@ internal static class IdentitySetup
 
     private static void KeepSession(CookieAuthenticationOptions options)
     {
-        options.Cookie.Name = "__Host-wkp";
+        options.Cookie.Name = SessionName;
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.Path = "/";
-        // Permissions are read at the sign-in. A session that renews itself would keep them forever.
-        options.ExpireTimeSpan = Session;
-        options.SlidingExpiration = false;
+        options.TicketDataFormat = new SessionCookie();
+        options.ExpireTimeSpan = Unasked;
+        options.SlidingExpiration = true;
+        options.Events.OnCheckSlidingExpiration = context =>
+        {
+            context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
+            return Task.CompletedTask;
+        };
+        options.Events.OnSigningIn = context =>
+        {
+            var lasts = context.Properties.GetTokenValue(ProviderClient.RefreshToken) is { Length: > 0 };
+            (context.Properties.IsPersistent, context.Properties.AllowRefresh) = (lasts, lasts);
+            context.Properties.ExpiresUtc = context.Properties.IssuedUtc + (lasts ? Lasting : Unasked);
+            return Task.CompletedTask;
+        };
         // The API answers with a status, the user interface decides when to sign in.
         options.Events.OnRedirectToLogin = context => Status(context, StatusCodes.Status401Unauthorized);
         options.Events.OnRedirectToAccessDenied = context => Status(context, StatusCodes.Status403Forbidden);
@@ -180,7 +231,8 @@ internal static class IdentitySetup
         options.ResponseType = "code";
         options.ResponseMode = "query";
         options.UsePkce = true;
-        options.SaveTokens = false;
+        // For the session, which takes the two it needs.
+        options.SaveTokens = true;
         options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
         options.NonceCookie.SameSite = SameSiteMode.Lax;
@@ -199,15 +251,10 @@ internal static class IdentitySetup
 
         options.Events = new()
         {
-            OnTicketReceived = context =>
+            OnTicketReceived = async context =>
             {
-                // The cookie holds what this service uses and nothing else the provider said.
-                var user = context.Principal!;
-                string[] used = ["sub", "name", "preferred_username"];
-                context.Principal = new(new ClaimsIdentity(
-                    [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
-                    Provider, "name", null));
-                return Task.CompletedTask;
+                context.Principal = Used(context.Principal!, settings, permissions);
+                await context.HttpContext.RequestServices.GetRequiredService<Sessions>().Leave(context.HttpContext);
             },
             OnRemoteFailure = context =>
             {
@@ -220,5 +267,14 @@ internal static class IdentitySetup
         };
     }
 
-    private static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
+    /// <summary>A session holds what this service uses and nothing else the provider said.</summary>
+    internal static ClaimsPrincipal Used(ClaimsPrincipal user, AuthSettings settings, Permissions permissions)
+    {
+        string[] used = ["sub", "name", "preferred_username"];
+        return new(new ClaimsIdentity(
+            [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
+            Provider, "name", null));
+    }
+
+    internal static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
 }

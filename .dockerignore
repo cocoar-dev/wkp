@@ -6,10 +6,17 @@
 !Directory.Packages.props
 !.editorconfig
 !app/Wkp.Platform/
+!app/ui/
 !database/
 
 **/bin/
 **/obj/
+**/dist/
+**/wwwroot/
+**/node_modules/
+**/test-results/
+**/playwright-report/
+**/*.tsbuildinfo
 **/*.user
 **/*.local.json
 **/.env
