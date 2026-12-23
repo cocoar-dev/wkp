@@ -85,7 +85,7 @@ internal static class IdentitySetup
         var changes = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
         if (changes && !HasToken(http) && http.Request.Headers[ChangeHeader] != "1")
         {
-            throw new ProblemException(StatusCodes.Status403Forbidden, "forbidden", $"A change needs the header '{ChangeHeader}: 1'.");
+            throw new ProblemException(StatusCodes.Status403Forbidden, "forbidden", $"Without a token this request needs the header '{ChangeHeader}: 1'.");
         }
 
         await next(http);

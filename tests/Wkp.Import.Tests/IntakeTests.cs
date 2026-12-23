@@ -56,12 +56,11 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
     [Fact]
     public async Task Delivers_with_the_rights_of_an_import_tool_only()
     {
-        await Intake.Check(database.Importer);
-        var (id, points, values) = await Intake.Deliver(database.Importer, Delivery,
-        [
+        var (id, points, values) = await Intake.Deliver(database.Importer, Delivery, new Station[]
+        {
             new("a", "A", 48.5, 16.25, 201, [Typical("rain_amount"), Typical("temperature_max")]),
             new("b", null, 1, 2, null, [Typical("rain_amount")]),
-        ]);
+        });
         Assert.Equal((2, 3), (points, values));
         Assert.Equal("ghcn-daily|2016-2025|2|3|t", await database.Read<string>(
             $"select concat_ws('|', source_key, release, point_count, value_count, completed_at is not null) from intake.delivery where id = {id}"));
@@ -77,8 +76,25 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
         var before = await database.Read<long>("select count(*) from intake.delivery");
         Station twice = new("a", "A", 1, 2, null, []);
         await Assert.ThrowsAsync<PostgresException>(() => Intake.Deliver(database.Importer, Delivery, [twice, twice]));
-        await Assert.ThrowsAsync<InvalidDataException>(() => Intake.Deliver(database.Importer, Delivery, []));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Intake.Deliver(database.Importer, Delivery, Array.Empty<Station>()));
         Assert.Equal(before, await database.Read<long>("select count(*) from intake.delivery"));
+    }
+
+    [Fact]
+    public async Task Delivers_a_forecast_once()
+    {
+        Assert.Null(await Intake.Newest(database.Importer, EcmwfOpenData.Key));
+        var issued = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+        var (id, points, _) = await Intake.Deliver(database.Importer, new(EcmwfOpenData.Key, "r", issued.AddHours(8), issued), new ForecastPoint[]
+        {
+            new("a", "grid_cell", null, 48.5, 16.25, 201, new(2026, 7, 1), ["rain", null], [20.5f, null], [10, 11], [0.25f, 1], [0, 2.5f], [null, null]),
+        });
+        Assert.Equal(1, points);
+        Assert.Equal("2026-07-01|{rain,NULL}|{20.5,NULL}|{10,11}|{0.25,1}|{0,2.5}|{NULL,NULL}", await database.Read<string>(
+            "select concat_ws('|', first_day, condition, temperature_max, temperature_min, rain_probability, rain_amount, gust_max) "
+            + $"from intake.forecast where delivery_id = {id}"));
+        Assert.Equal(issued, await Intake.Newest(database.Importer, EcmwfOpenData.Key));
+        Assert.Null(await Intake.Newest(database.Importer, DwdMosmix.Key));
     }
 
     [Theory]
@@ -86,6 +102,8 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
     [InlineData("insert into weather.revision (actor, action) values ('x', 'import')")]
     [InlineData("delete from intake.delivery")]
     [InlineData("update intake.point set lat = 0")]
+    [InlineData("delete from intake.forecast")]
+    [InlineData("select from weather.forecast")]
     public async Task An_import_tool_cannot_touch_anything_else(string sql)
     {
         var refused = await Assert.ThrowsAsync<PostgresException>(() => Database.Execute(database.Importer, sql));

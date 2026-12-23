@@ -3,4 +3,5 @@
 --   psql -v importer=wkp_importer -f importer-role.sql
 grant usage on schema intake to :"importer";
 grant select, insert, update on intake.delivery to :"importer";
-grant select, insert on intake.point, intake.typical to :"importer";
+grant select, insert on intake.point, intake.typical, intake.forecast to :"importer";
+grant select on intake.seen to :"importer";

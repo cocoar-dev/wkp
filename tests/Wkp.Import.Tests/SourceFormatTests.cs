@@ -139,21 +139,4 @@ public sealed class SourceFormatTests
 
         return file.ToArray();
     }
-
-    /// <summary>A server with these files.</summary>
-    private sealed class Files(Dictionary<string, byte[]> files) : HttpMessageHandler
-    {
-        private int _asked;
-
-        public int Failures { get; set; }
-
-        public int Asked { get => _asked; set => _asked = value; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(Interlocked.Increment(ref _asked) <= Failures
-                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : files.TryGetValue(request.RequestUri!.AbsolutePath, out var file)
-                    ? new(HttpStatusCode.OK) { Content = new ByteArrayContent(file) }
-                    : new(HttpStatusCode.NotFound));
-    }
 }

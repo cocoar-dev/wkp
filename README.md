@@ -2,7 +2,7 @@
 
 Weather data management platform: a store for forecasts and typical weather from exchangeable sources.
 
-It is at its beginning. It answers what is typical for a place and a time of the year, from the measurements of weather stations. Forecasts do not exist yet.
+It answers what the weather will be at a place for today and the nine days after it, and what is typical there for the time beyond, from the measurements of weather stations.
 
 ## Build
 
@@ -30,7 +30,11 @@ The permissions are `wkp:read`, `wkp:edit` and `wkp:publish`. Behind a proxy tha
 
 ## Data
 
-The store comes without data. Import tools deliver into the schema `intake`. The service checks a delivery, and a person publishes it. Until then the one before stays visible.
+The store comes without data. Import tools deliver into the schema `intake`, and the service checks each delivery. Until a new one is published, the one before stays visible.
+
+### Typical weather
+
+A person publishes it:
 
 ```sh
 export WKP_IMPORT_CONNECTION="Host=…"
@@ -45,6 +49,24 @@ dotnet Wkp.Platform.dll publish --source dwd-climat
 
 Once a year is enough, when the values of December are there. Typical is the average of the last ten complete years. A station with fewer than eight of them falls back to at least ten years since 1991, and the answer says so.
 
+### Forecasts
+
+The service publishes them itself, a few minutes after they arrive at the latest, when they pass its checks. A forecast that does not pass is refused, and `/health/data` says so.
+
+```sh
+dotnet run --project tools/Wkp.Import -c Release -- dwd-mosmix
+dotnet run --project tools/Wkp.Import -c Release -- ecmwf-open-data
+```
+
+| Source | Content | License |
+|---|---|---|
+| `dwd-mosmix` | About 5,600 places of the world, from the Deutscher Wetterdienst. New every 6 hours, about 85 MB. | CC BY 4.0 |
+| `ecmwf-open-data` | A grid of 25 km for the whole world, from ECMWF. New every 12 hours, about 200 MB. | CC BY 4.0 |
+
+Start both every hour, with a scheduler of your choice. A tool ends at once when its source has nothing newer. A place within 50 km and 300 m of height answers first, and the grid answers where there is none. Its temperatures are converted to the `elevation` of the question. A forecast that is older than 24 hours is not used any more: the answer says so and tells what is typical.
+
+### Rights
+
 An import tool needs a login role of its own with nothing but the rights of [importer-role.sql](database/importer-role.sql).
 
 ## Addresses
@@ -52,16 +74,17 @@ An import tool needs a login role of its own with nothing but the rights of [imp
 | Address | Answer |
 |---|---|
 | `/api/v1/me` | Who is signed in, with which permissions |
-| `/api/v1/weather?lat=&lon=&elevation=&from=&until=&lang=` | What is typical at a place for a period of up to 62 days |
+| `/api/v1/weather?lat=&lon=&elevation=&from=&until=&lang=` | The weather at a place for a period of up to 62 days: `forecast` for each day that has one, and `typical` for the days after them |
+| `POST /api/v1/weather/query` | The same for up to 50 questions at once: `{"questions": [{"lat": 48.2, "lon": 16.4, "elevation": 180, "from": "2027-05-01", "until": "2027-05-08"}], "lang": "en"}`. Each one has its own answer or error, in the same order, and counts for the load on its own. |
 | `/api/v1/climate?lat=&lon=&elevation=&lang=` | What is typical at a place for each month |
 | `/api/v1/reference` | The sources with their licenses, and the limits behind words such as `warm` |
 | `/api/v1/intake`, `/api/v1/deliveries` | What import tools delivered, with the results of the checks. Seal, publish or reject it here. Needs `wkp:publish`. |
 | `/api/v1/openapi.json` | The description of the API |
 | `/mcp` | Tools for agents through the [Model Context Protocol](https://modelcontextprotocol.io): `get_coverage` tells the sources and how old their data are |
 | `/health/live`, `/health/ready` | Whether the process runs, and whether it can answer |
-| `/health/data` | How old the data of each source are. An overdue source is a warning, the status stays `200`. |
+| `/health/data` | How old the data of each source are, and whether the newest forecast was refused. Both are warnings, the status stays `200`. |
 
-Every value comes with its station, distance and years, and every answer with the attribution that the licenses ask for. A value nobody knows is missing. Give the `elevation` where you know it: without it, a station on a mountain can speak for the valley.
+Every value comes with its station or place, its distance, and its years or the time of the forecast, and every answer with the attribution that the licenses ask for. A value nobody knows is missing. Give the `elevation` where you know it: without it, a station on a mountain can speak for the valley.
 
 `/mcp` takes bearer tokens only, never the session of a browser. A client without a token learns from the answer where to sign in. In development without a provider, it needs the header `X-WKP-Request: 1`:
 

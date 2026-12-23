@@ -1,5 +1,6 @@
 using System.Net;
 using Wkp.Platform.Climate;
+using Wkp.Platform.Forecasts;
 using Wkp.Platform.Store;
 
 namespace Wkp.Tests;
@@ -99,10 +100,10 @@ public sealed class ClimateTests(Platform platform) : PlatformTests(platform), I
     {
         var answer = await Weather(NextYear(5, 22), NextYear(6, 30));
         // 10 days of May with 5 degrees and 30 of June with 6.
-        Assert.Equal(5.8, answer.Typical.Values.TemperatureMax);
-        Assert.Equal((NextYear(5, 22), NextYear(6, 30)), (answer.Typical.From, answer.Typical.Until));
-        Assert.Equal("Cold, often sunny, occasional rain.", answer.Typical.Values.Text);
-        Assert.Equal("Kalt, oft sonnig, gelegentlich Regen.", (await Weather(NextYear(5, 22), NextYear(6, 30), "&lang=de")).Typical.Values.Text);
+        Assert.Equal(5.8, answer.Typical!.Values.TemperatureMax);
+        Assert.Equal((NextYear(5, 22), NextYear(6, 30)), (answer.Typical!.From, answer.Typical!.Until));
+        Assert.Equal("Cold, often sunny, occasional rain.", answer.Typical!.Values.Text);
+        Assert.Equal("Kalt, oft sonnig, gelegentlich Regen.", (await Weather(NextYear(5, 22), NextYear(6, 30), "&lang=de")).Typical!.Values.Text);
         Assert.DoesNotContain(answer.Notes, n => n.Code is "forecast_missing" or "past_days_left_out");
     }
 
@@ -111,15 +112,15 @@ public sealed class ClimateTests(Platform platform) : PlatformTests(platform), I
     {
         var today = PlaceTime.Today("Europe/Vienna", DateTimeOffset.UtcNow);
         var answer = await Weather(today.AddDays(-3), today.AddDays(3));
-        Assert.Equal((today, today.AddDays(3)), (answer.Typical.From, answer.Typical.Until));
-        Assert.Equal(["typical_only", "unknown_values", "forecast_missing", "past_days_left_out"], answer.Notes.Select(n => n.Code));
+        Assert.Equal((today, today.AddDays(3)), (answer.Typical!.From, answer.Typical!.Until));
+        Assert.Equal(["past_days_left_out", "forecast_missing", "typical_only", "unknown_values"], answer.Notes.Select(n => n.Code));
         await Fails(await Reader.GetAsync($"/api/v1/weather?lat=48&lon=16&from={today.AddDays(-3):yyyy-MM-dd}&until={today.AddDays(-1):yyyy-MM-dd}"), HttpStatusCode.BadRequest, "period_past");
     }
 
     [Fact]
     public async Task A_period_has_at_most_62_days()
     {
-        Assert.Equal(NextYear(8, 31), (await Weather(NextYear(7, 1), NextYear(8, 31))).Typical.Until);
+        Assert.Equal(NextYear(8, 31), (await Weather(NextYear(7, 1), NextYear(8, 31))).Typical!.Until);
         await Fails(await Reader.GetAsync($"/api/v1/weather?lat=48&lon=16&from={NextYear(7, 1):yyyy-MM-dd}&until={NextYear(9, 1):yyyy-MM-dd}"), HttpStatusCode.BadRequest, "invalid");
     }
 
@@ -140,7 +141,27 @@ public sealed class ClimateTests(Platform platform) : PlatformTests(platform), I
     [InlineData(-33.9, 12, 21, 14.4)]
     [InlineData(90, 6, 21, 24)]
     [InlineData(-90, 6, 21, 0)]
-    public void The_day_is_as_long_as_the_sun_is_up(double lat, int month, int day, double hours) => Assert.Equal(hours, DayLength.Of(lat, new(2027, month, day)), 0.15);
+    public void The_day_is_as_long_as_the_sun_is_up(double lat, int month, int day, double hours) => Assert.Equal(hours, Sun.Hours(lat, new(2027, month, day)), 0.15);
+
+    [Theory]
+    // By the tables of the observatories, to the minute.
+    [InlineData(48.21, 16.37, "Europe/Vienna", "2026-12-23", "2026-12-23T07:43+01:00", "2026-12-23T16:04+01:00")]
+    [InlineData(-36.85, 174.76, "Pacific/Auckland", "2026-12-24", "2026-12-24T06:00+13:00", "2026-12-24T20:41+13:00")]
+    // The sun sets after midnight here, and the clocks are a day ahead of the sun there.
+    [InlineData(64.15, -21.94, "Atlantic/Reykjavik", "2026-06-21", "2026-06-21T02:55+00:00", "2026-06-22T00:04+00:00")]
+    [InlineData(1.87, -157.4, "Pacific/Kiritimati", "2026-06-21", "2026-06-21T06:23+14:00", "2026-06-21T18:40+14:00")]
+    public void The_sun_rises_and_sets(double lat, double lon, string zone, string day, string rise, string set)
+    {
+        var times = Sun.Times(new(lat, lon, null, zone), DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture))!.Value;
+        Assert.InRange((times.Rise - DateTimeOffset.Parse(rise, System.Globalization.CultureInfo.InvariantCulture)).TotalMinutes, -2, 2);
+        Assert.InRange((times.Set - DateTimeOffset.Parse(set, System.Globalization.CultureInfo.InvariantCulture)).TotalMinutes, -2, 2);
+        Assert.Equal(DateTimeOffset.Parse(rise, System.Globalization.CultureInfo.InvariantCulture).Offset, times.Rise.Offset);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void Some_days_have_no_sunrise(int month) => Assert.Null(Sun.Times(new(69.65, 18.96, null, "Europe/Oslo"), new(2026, month, 21)));
 
     [Theory]
     [InlineData(-0.1, 1.9, 0.09, 20d, "Freezing, hardly any sun, hardly any rain.")]

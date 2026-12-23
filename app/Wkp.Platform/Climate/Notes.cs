@@ -1,3 +1,4 @@
+using Wkp.Platform.Forecasts;
 using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Climate;
@@ -10,20 +11,35 @@ internal static class Notes
 {
     private static readonly Dictionary<string, (string En, string De)> Names = new()
     {
-        [Quantity.TemperatureMax.Key] = ("the maximum temperature", "die Höchsttemperatur"),
-        [Quantity.TemperatureMin.Key] = ("the minimum temperature", "die Tiefsttemperatur"),
-        [Quantity.RainDayShare.Key] = ("the days with rain", "die Regentage"),
-        [Quantity.RainAmount.Key] = ("the amount of rain", "die Regenmenge"),
-        [Quantity.SunshineHours.Key] = ("the hours of sunshine", "die Sonnenstunden"),
+        [ForecastValue.ConditionField] = ("the kind of weather", "die Wetterlage"),
+        [ForecastValue.RainProbability.Field] = ("the probability of rain", "die Regenwahrscheinlichkeit"),
+        [ForecastValue.GustMax.Field] = ("the gusts", "die Böen"),
+        [Quantity.TemperatureMax.Field] = ("the maximum temperature", "die Höchsttemperatur"),
+        [Quantity.TemperatureMin.Field] = ("the minimum temperature", "die Tiefsttemperatur"),
+        [Quantity.RainDayShare.Field] = ("the days with rain", "die Regentage"),
+        [Quantity.RainAmount.Field] = ("the amount of rain", "die Regenmenge"),
+        [Quantity.SunshineHours.Field] = ("the hours of sunshine", "die Sonnenstunden"),
     };
 
     public static Note NoForecast(Language language) => Say(language, "typical_only",
-        "These are typical values and no forecast. They say nothing about a single day.",
-        "Das sind übliche Werte und keine Vorhersage. Sie sagen nichts über einen einzelnen Tag.");
+        "Typical values are no forecast. They say nothing about a single day.",
+        "Übliche Werte sind keine Vorhersage. Sie sagen nichts über einen einzelnen Tag.");
 
     public static Note ForecastMissing(Language language) => Say(language, "forecast_missing",
-        "There is no forecast for the next days. The typical weather takes its place.",
-        "Für die nächsten Tage liegt keine Vorhersage vor. An ihre Stelle tritt das übliche Wetter.");
+        "There is no forecast for some of the next days.",
+        "Für einen Teil der nächsten Tage liegt keine Vorhersage vor.");
+
+    public static Note ForecastOutdated(Language language) => Say(language, "forecast_outdated",
+        "The last forecast is older than a day and does not count any more.",
+        "Die letzte Vorhersage ist älter als einen Tag und zählt nicht mehr.");
+
+    /// <param name="fields">The names in the answer.</param>
+    public static Note ForecastUnknown(IEnumerable<string> fields, Language language) => Say(language, "unknown_forecast_values",
+        $"Nobody forecasts here: {List(fields, Language.En)}.", $"Dafür gibt es hier keine Vorhersage: {List(fields, Language.De)}.");
+
+    public static Note ElevationAdjusted(Language language) => Say(language, "elevation_adjusted",
+        "The forecast temperatures are from a grid and were converted to the elevation of the place.",
+        "Die vorhergesagten Temperaturen stammen aus einem Raster und wurden auf die Höhe des Orts umgerechnet.");
 
     public static Note PastDays(Language language) => Say(language, "past_days_left_out",
         "The period began in the past. These days are left out.",
@@ -40,8 +56,10 @@ internal static class Notes
         "Without an elevation in the question nobody checked whether the stations are at a similar height. In the mountains the values can be far off.",
         "Ohne Höhe in der Frage ist nicht geprüft, ob die Stationen ähnlich hoch liegen. Im Gebirge können die Werte weit daneben liegen.");
 
-    private static string List(IEnumerable<Quantity> quantities, Language language) =>
-        string.Join(", ", quantities.Select(q => language == Language.De ? Names[q.Key].De : Names[q.Key].En));
+    private static string List(IEnumerable<Quantity> quantities, Language language) => List(quantities.Select(q => q.Field), language);
+
+    private static string List(IEnumerable<string> fields, Language language) =>
+        string.Join(", ", fields.Select(field => language == Language.De ? Names[field].De : Names[field].En));
 
     private static Note Say(Language language, string code, string en, string de) => new(code, language == Language.De ? de : en);
 }

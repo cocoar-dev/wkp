@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Security.Claims;
 using Wkp.Platform.Climate;
+using Wkp.Platform.Forecasts;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
 using Wkp.Platform.Store;
@@ -35,8 +36,11 @@ internal static class WeatherEndpoints
             double lat, double lon, [Description(Elevation)] double? elevation,
             [Description("The first day at the place, such as 2027-05-01.")] DateOnly from,
             [Description("The last day. A period has at most 62 days.")] DateOnly until,
-            [Description(Languages)] string? lang, TypicalWeather typical, CancellationToken cancellationToken) =>
-            typical.Period(lat, lon, elevation, from, until, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainNumbers);
+            [Description(Languages)] string? lang, PlaceWeather weather, CancellationToken cancellationToken) =>
+            weather.Answer(new(lat, lon, elevation, from, until), Spoken(lang), cancellationToken)).AddEndpointFilter(PlainNumbers);
+
+        read.MapPost("/weather/query", (WeatherQuery query, ClaimsPrincipal user, WeatherQuestions questions, CancellationToken cancellationToken) =>
+            questions.Answer(query, Spoken(query.Lang), user, cancellationToken)).LimitEachQuestion();
 
         read.MapGet("/climate", (
             double lat, double lon, [Description(Elevation)] double? elevation, [Description(Languages)] string? lang, TypicalWeather typical, CancellationToken cancellationToken) =>

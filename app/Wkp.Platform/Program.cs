@@ -1,6 +1,7 @@
 using Wkp.Platform.Agents;
 using Wkp.Platform.Api;
 using Wkp.Platform.Climate;
+using Wkp.Platform.Forecasts;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
 using Wkp.Platform.Importing;
@@ -24,9 +25,13 @@ builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 builder.Services.AddLog()
     .AddStore()
     .AddSingleton<TypicalWeather>()
+    .AddSingleton<PlaceWeather>()
+    .AddSingleton<WeatherQuestions>()
+    .AddSingleton<Turns>()
     .AddSingleton<DatabaseState>()
     .AddSingleton<DatabaseProbe>()
-    .AddHostedService<DatabaseStartup>();
+    .AddHostedService<DatabaseStartup>()
+    .AddHostedService<ForecastArrival>();
 
 builder.Services.ConfigureHttpJsonOptions(json => ApiJson.Configure(json.SerializerOptions));
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);

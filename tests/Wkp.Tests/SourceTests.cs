@@ -17,7 +17,7 @@ public sealed class SourceTests(DatabaseServer server)
         await platform.InitializeAsync();
         var health = await Health(platform);
         // The store knows its sources before they deliver.
-        Assert.Equal(("empty", 2), (health.GetProperty("status").GetString(), health.GetProperty("sources").GetArrayLength()));
+        Assert.Equal(("empty", 4), (health.GetProperty("status").GetString(), health.GetProperty("sources").GetArrayLength()));
         Assert.Equal([AgentTools.NoData], Notes(await Coverage(platform)));
     }
 
