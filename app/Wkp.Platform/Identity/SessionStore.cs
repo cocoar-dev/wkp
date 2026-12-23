@@ -89,6 +89,10 @@ internal sealed class SessionCookie : ISecureDataFormat<AuthenticationTicket>
 
     public static string NewKey() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(KeySize));
 
+    /// <summary>Whether a text is a key, in the one way to write it. In another one it would open the same session a second time.</summary>
+    public static bool IsKey(string? text) =>
+        Base64Url.IsValid(text, out var size) && size == KeySize && Base64Url.EncodeToString(Base64Url.DecodeFromChars(text)) == text;
+
     public string Protect(AuthenticationTicket data) => Protect(data, null);
 
     public string Protect(AuthenticationTicket data, string? purpose) =>
@@ -97,7 +101,5 @@ internal sealed class SessionCookie : ISecureDataFormat<AuthenticationTicket>
     public AuthenticationTicket? Unprotect(string? protectedText) => Unprotect(protectedText, null);
 
     public AuthenticationTicket? Unprotect(string? protectedText, string? purpose) =>
-        Base64Url.IsValid(protectedText, out var size) && size == KeySize
-            ? new(new(new ClaimsIdentity([new Claim(KeyClaim, protectedText!)])), IdentitySetup.Cookie)
-            : null;
+        IsKey(protectedText) ? new(new(new ClaimsIdentity([new Claim(KeyClaim, protectedText!)])), IdentitySetup.Cookie) : null;
 }

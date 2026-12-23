@@ -30,6 +30,17 @@ internal static class SignInPage
     /// <summary>Nobody waits longer for a page. What was entered is spent all the same.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// How long after a sign-in somebody may set up a passkey. Otherwise a browser that was left open for a moment would let in for good
+    /// whoever adds one there.
+    /// </summary>
+    private static readonly TimeSpan Recent = TimeSpan.FromMinutes(15);
+
+    /// <summary>Marks the steps that open a session. The one a browser has does not count for them.</summary>
+    private sealed record Opens;
+
+    public static bool SignsIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<Opens>() is not null;
+
     public static void MapSignInPage(this WebApplication app, AuthSettings settings)
     {
         app.MapGet("/auth/options", () => new SignInOptions(settings.OwnPage)).AllowAnonymous().ExcludeFromDescription();
@@ -38,7 +49,12 @@ internal static class SignInPage
             return;
         }
 
-        var steps = app.MapGroup("/auth").AllowAnonymous().ExcludeFromDescription();
+        var steps = app.MapGroup("/auth").AllowAnonymous().ExcludeFromDescription().WithMetadata(new Opens());
+        steps.AddEndpointFilter((context, next) =>
+        {
+            context.HttpContext.RequestServices.GetRequiredService<SignInLimits>().Step(context.HttpContext);
+            return next(context);
+        });
         steps.MapPost("/code", async (HttpContext http, ProviderClient provider, CodeRequest request) =>
         {
             Granted(http, "code_invalid", await Ask(http, end => provider.SendCode(Entered(request.Email), http.Connection.RemoteIpAddress, end)));
@@ -58,8 +74,13 @@ internal static class SignInPage
         // Everybody with a session, whatever that person may do.
         var passkeys = app.MapGroup("/auth/passkeys").ExcludeFromDescription()
             .RequireAuthorization(p => p.AddAuthenticationSchemes(IdentitySetup.Cookie).RequireAuthenticatedUser());
-        passkeys.MapPost("/begin", async (HttpContext http, ProviderClient provider) =>
+        passkeys.MapPost("/begin", async (HttpContext http, ProviderClient provider, Sessions sessions) =>
         {
+            if (!sessions.IsRecent((await http.AuthenticateAsync(IdentitySetup.Cookie)).Properties, Recent))
+            {
+                throw SignInAgain();
+            }
+
             var token = await Token(http);
             return Ceremony(Granted(http, "passkey_refused", await Ask(http, end => provider.BeginEnrolment(token, end))));
         });
@@ -74,17 +95,13 @@ internal static class SignInPage
     /// <summary>Redeems a proof and opens the session of the person it belongs to.</summary>
     private static async Task<IResult> Open(HttpContext http, ProviderClient provider, string refused, Func<CancellationToken, Task<ProviderAnswer>> redeem)
     {
-        // A page left open in another tab does not replace the session that is there by now.
-        if ((await http.AuthenticateAsync(IdentitySetup.Cookie)).Succeeded)
-        {
-            return Results.NoContent();
-        }
-
+        http.RequestServices.GetRequiredService<SignInLimits>().Proof();
         var answer = Granted(http, refused, await Ask(http, redeem));
         var (access, refresh) = (answer.Text(ProviderClient.AccessToken) ?? "", answer.Text(ProviderClient.RefreshToken) ?? "");
         try
         {
             var user = await Ask(http, end => provider.Person(access, end));
+            await http.RequestServices.GetRequiredService<Sessions>().Leave(http);
             var properties = new AuthenticationProperties();
             properties.StoreTokens([new() { Name = ProviderClient.AccessToken, Value = access }, new() { Name = ProviderClient.RefreshToken, Value = refresh }]);
             await http.SignInAsync(IdentitySetup.Cookie, user, properties);
@@ -130,19 +147,21 @@ internal static class SignInPage
         switch (answer)
         {
             case { Status: HttpStatusCode.TooManyRequests }:
-                throw new ProblemException(StatusCodes.Status429TooManyRequests, "rate_limited", "Too many attempts. Try again later.") { RetryAfter = answer.RetryAfter ?? 60 };
+                throw ProblemException.RateLimited(answer.RetryAfter);
             case { Error: "invalid_grant" } or { Status: HttpStatusCode.BadRequest, Error: null }:
                 throw new ProblemException(StatusCodes.Status400BadRequest, refused, "The provider did not accept this. It may be used or too old.");
             case { Error: "mfa_required" or "interaction_required" }:
                 throw new ProblemException(StatusCodes.Status400BadRequest, "second_factor", "This account needs a second factor. The page of the provider asks for it.");
             case { Error: "insufficient_user_authentication" }:
-                throw new ProblemException(StatusCodes.Status400BadRequest, "sign_in_again", "This needs a recent sign-in.");
+                throw SignInAgain();
             default:
                 // Mostly a missing permission of the client. The code names no person.
                 Log(http).LogWarning("The provider refuses the sign-in page ({Status} {Error}).", (int)answer.Status, answer.Error);
                 throw IdentitySetup.ProviderUnavailable();
         }
     }
+
+    private static ProblemException SignInAgain() => new(StatusCodes.Status400BadRequest, "sign_in_again", "This needs a recent sign-in.");
 
     private static PasskeyCeremony Ceremony(ProviderAnswer answer) =>
         answer.Text("ceremonyId") is { } id && answer.Body.TryGetProperty("options", out var options) ? new(id, options) : throw IdentitySetup.ProviderUnavailable();

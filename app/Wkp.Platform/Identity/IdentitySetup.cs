@@ -16,6 +16,9 @@ internal static class IdentitySetup
     public const string Cookie = "cookie";
     public const string Provider = "oidc";
 
+    /// <summary>The cookie of a session in the browser.</summary>
+    public const string SessionName = "__Host-wkp";
+
     /// <summary>Bearer tokens at the endpoint for agents, which may have been issued for its address alone.</summary>
     private const string Agent = "agent";
 
@@ -68,7 +71,7 @@ internal static class IdentitySetup
         }
 
         var authentication = builder.Services.AddAuthentication(Any)
-            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) ? Cookie : Bearer)
+            .AddPolicyScheme(Any, null, o => o.ForwardDefaultSelector = http => settings.HasSignIn && !HasToken(http) && !SignInPage.SignsIn(http) ? Cookie : Bearer)
             .AddJwtBearer(Bearer, o => AcceptTokens(o, settings.Authority, settings.Audience))
             .AddJwtBearer(Agent, o =>
             {
@@ -78,7 +81,7 @@ internal static class IdentitySetup
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
-            builder.Services.AddSingleton<ProviderClient>().AddSingleton<SessionStore>().AddSingleton<Sessions>();
+            builder.Services.AddSingleton<ProviderClient>().AddSingleton<SessionStore>().AddSingleton<Sessions>().AddSingleton<SignInLimits>();
             builder.Services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<Sessions>((o, sessions) => o.SessionStore = sessions);
         }
     }
@@ -160,7 +163,7 @@ internal static class IdentitySetup
 
     private static void KeepSession(CookieAuthenticationOptions options)
     {
-        options.Cookie.Name = "__Host-wkp";
+        options.Cookie.Name = SessionName;
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
@@ -221,10 +224,10 @@ internal static class IdentitySetup
 
         options.Events = new()
         {
-            OnTicketReceived = context =>
+            OnTicketReceived = async context =>
             {
                 context.Principal = Used(context.Principal!, settings, permissions);
-                return Task.CompletedTask;
+                await context.HttpContext.RequestServices.GetRequiredService<Sessions>().Leave(context.HttpContext);
             },
             OnRemoteFailure = context =>
             {

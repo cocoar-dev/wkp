@@ -77,6 +77,19 @@ public sealed class SignInTests(DatabaseServer server) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
     }
 
+    [Fact]
+    public async Task Every_sign_in_has_a_session_of_its_own()
+    {
+        static string Key(HttpResponseMessage back) =>
+            Assert.Single(back.Headers.GetValues("Set-Cookie"), c => c.StartsWith("__Host-wkp=", StringComparison.Ordinal)).Split(';')[0];
+        var before = Key(await SignIn());
+        Assert.NotEqual(before, Key(await SignIn()));
+        Assert.Equal("read edit", await May());
+        using var thief = _host.CreateClient(new() { HandleCookies = false, BaseAddress = new("https://localhost") });
+        thief.DefaultRequestHeaders.Add("Cookie", before);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
+    }
+
     private async Task<string> May() =>
         string.Join(' ', JsonDocument.Parse(await _browser.GetStringAsync("/api/v1/me")).RootElement.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
 

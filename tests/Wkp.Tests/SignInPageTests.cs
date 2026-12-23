@@ -56,11 +56,11 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         return host;
     }
 
-    private static HttpClient Browser(PlatformHost host, string? cookie = null)
+    private static HttpClient Browser(PlatformHost host, string? cookie = null, string address = "203.0.113.7")
     {
         var browser = host.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = cookie is null, BaseAddress = new("https://localhost") });
         browser.DefaultRequestHeaders.Add("X-WKP-Request", "1");
-        browser.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.7");
+        browser.DefaultRequestHeaders.Add("X-Forwarded-For", address);
         browser.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
         if (cookie is not null)
         {
@@ -145,6 +145,55 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadRequest, "passkey_refused"),
             await Problem(await Post("passkeys", new { ceremonyId = "e1", credential = new { id = "old" } })));
         Assert.Equal(HttpStatusCode.NoContent, (await Post("passkeys", new { ceremonyId = "e1", credential = new { id = "new" } })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_passkey_needs_a_recent_sign_in()
+    {
+        await SignIn();
+        _host.Clock.Ahead += TimeSpan.FromMinutes(14);
+        Assert.Equal(HttpStatusCode.OK, (await Post("passkeys/begin")).StatusCode);
+        // The session goes on, with new tokens as well.
+        _host.Clock.Ahead += TimeSpan.FromMinutes(2);
+        Assert.Equal((HttpStatusCode.BadRequest, "sign_in_again"), await Problem(await Post("passkeys/begin")));
+        Assert.Equal(("read edit", 2), (await May(), _provider.Refreshed));
+        await SignIn();
+        Assert.Equal(HttpStatusCode.OK, (await Post("passkeys/begin")).StatusCode);
+    }
+
+    [Fact]
+    public async Task One_browser_cannot_try_without_end()
+    {
+        var guess = new { email = Email, code = "000000" };
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal((HttpStatusCode.BadRequest, "code_invalid"), await Problem(await Post("code/redeem", guess)));
+        }
+
+        var refused = await Post("code/redeem", guess);
+        Assert.Equal((HttpStatusCode.TooManyRequests, "rate_limited"), await Problem(refused));
+        Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 10);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await Post("code", new { email = Email })).StatusCode);
+        Assert.Equal(10, _provider.ForBrowsers.Count);
+
+        using var other = Browser(_host, address: "2001:db8:1:2::1");
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsJsonAsync("/auth/code/redeem", new { email = Email, code = "123456" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_flood_of_codes_does_not_reach_the_provider()
+    {
+        await SignIn();
+        var guesses = Enumerable.Range(0, 60).Select(async i =>
+        {
+            using var browser = Browser(_host, address: $"2001:db8:0:{i:x}::1");
+            return (await browser.PostAsJsonAsync("/auth/code/redeem", new { email = Email, code = "000000" })).StatusCode;
+        });
+        Assert.Contains(HttpStatusCode.TooManyRequests, await Task.WhenAll(guesses));
+        // It has room for the question about the session.
+        Assert.InRange(_provider.ForBrowsers.Count, 25, 40);
+        _host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal(("read edit", 1), (await May(), _provider.Refreshed));
     }
 
     [Theory]
@@ -278,11 +327,57 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_page_that_was_left_open_does_not_replace_the_session()
+    public async Task A_session_ends_when_the_provider_is_silent_for_long()
     {
-        await SignIn();
-        Assert.False((await Post("code/redeem", new { email = Email, code = "123456" })).Headers.Contains("Set-Cookie"));
-        Assert.Single(_provider.ForBrowsers);
+        var cookie = (await SignIn()).Split(';')[0];
+        _host.Clock.Ahead += TimeSpan.FromHours(1);
+        Assert.Equal("read edit", await May());
+        _provider.Failure = (HttpStatusCode.TooManyRequests, "");
+        _host.Clock.Ahead += TimeSpan.FromHours(7);
+        Assert.Equal("read edit", await May());
+        _host.Clock.Ahead += TimeSpan.FromMinutes(90);
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "unavailable"), await Problem(await _browser.GetAsync("/api/v1/me")));
+        Assert.Equal(HttpStatusCode.OK, (await _browser.GetAsync("/auth/options")).StatusCode);
+
+        // A restart does not forget how long that is, and the first answer opens the session again.
+        await _host.DisposeAsync();
+        var host = await Start();
+        host.Clock.Ahead = _host.Clock.Ahead;
+        using var browser = Browser(host, cookie);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await browser.GetAsync("/api/v1/me")).StatusCode);
+        _provider.Failure = null;
+        host.Clock.Ahead += TimeSpan.FromSeconds(61);
+        Assert.Equal("read edit", await May(browser));
+    }
+
+    [Fact]
+    public async Task Signing_in_again_ends_the_session_before()
+    {
+        var before = (await SignIn()).Split(';')[0];
+        var after = (await SignIn()).Split(';')[0];
+        Assert.NotEqual(before, after);
+        Assert.Equal(["first"], _provider.Revoked);
+        Assert.Equal(1L, await Scalar<long>("select count(*) from access.session"));
+        using var thief = Browser(_host, before);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal("read edit", await May());
+        // A wrong code ends nothing.
+        await Post("code/redeem", new { email = Email, code = "000000" });
+        Assert.Equal("read edit", await May());
+    }
+
+    [Fact]
+    public async Task A_key_opens_a_session_in_one_way_only()
+    {
+        var cookie = (await SignIn()).Split(';')[0];
+        foreach (var other in new[] { $"{cookie}=", $"{cookie}%3D", $"{cookie}%20", $"{cookie}%0A" })
+        {
+            using var thief = Browser(_host, other);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/api/v1/me")).StatusCode);
+        }
+
+        using var same = Browser(_host, cookie);
+        Assert.Equal("read edit", await May(same));
     }
 
     /// <summary>As behind a proxy that ends TLS and names the browser.</summary>

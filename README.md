@@ -39,14 +39,14 @@ Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENA
 With [Modgud](https://github.com/cocoar-dev/modgud) as the provider and `Auth__OwnPage=true`, the user interface asks for a code by e-mail or a passkey itself. Its page still leads to the one of the provider, for a password and everything else. The service passes the code or the passkey on, and the browser never gets a token. In Modgud this needs the native passwordless grants of the realm, and for the client:
 
 - the grants `authorization_code`, `refresh_token`, `urn:cocoar:otp` and `urn:cocoar:passkey`,
-- the capability `cap:trusted-forwarder`. Modgud limits the attempts of each address, and the service tells it which one the browser has. Behind a proxy it knows that only with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+- the capability `cap:trusted-forwarder`. Modgud limits the attempts of each address, and the service tells it which one the browser has. Behind a proxy it knows that only with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. It also limits the attempts itself, so that a flood of them does not use up what the client may ask.
 - the host name of the user interface as the RP ID for passkeys.
 
-A session ends when nobody has used it for 30 days, or after 8 hours when the provider gives no refresh token (`offline_access` in `Auth__Scope`). It survives a restart: the database keeps it, sealed with a key that only the cookie of the browser holds.
+A session ends when nobody has used it for 30 days, or after 8 hours when the provider gives no refresh token (`offline_access` in `Auth__Scope`). It survives a restart: the database keeps it, sealed with a key that only the cookie of the browser holds. A passkey can be set up in the first 15 minutes after signing in.
 
 ## Permissions
 
-They are `wkp:read`, `wkp:edit` and `wkp:publish`, and the identity provider grants them. A change there holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends.
+They are `wkp:read`, `wkp:edit` and `wkp:publish`, and the identity provider grants them. A change there holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold, for 8 hours at most. Without refresh tokens they hold until the session ends.
 
 ## User interface
 

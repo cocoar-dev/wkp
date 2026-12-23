@@ -15,5 +15,9 @@ public sealed class ProblemException(int status, string code, string detail) : E
 
     public static ProblemException Conflict(string detail) => new(StatusCodes.Status409Conflict, "conflict", detail);
 
+    /// <param name="retryAfter">In seconds, when somebody knows.</param>
+    public static ProblemException RateLimited(int? retryAfter) =>
+        new(StatusCodes.Status429TooManyRequests, "rate_limited", "Too many attempts. Try again later.") { RetryAfter = retryAfter ?? 60 };
+
     public static ProblemException Unavailable(string detail) => new(StatusCodes.Status503ServiceUnavailable, "unavailable", detail);
 }
