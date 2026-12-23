@@ -7,7 +7,7 @@ import WeatherChart from '../components/WeatherChart.vue';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { NoPasskey, canUsePasskeys, passkeyHere, rememberPasskey, setUpPasskey, signInWithPasskey } from '../passkey';
-import { loadSession, providerPage, session } from '../session';
+import { loadSession, providerPage, recognise, session } from '../session';
 
 /** Digits of a code, and how long Modgud waits before it sends another one. */
 const DIGITS = 6;
@@ -59,6 +59,17 @@ async function enter(): Promise<void> {
   if (session.state === 'signed_out') throw new ApiError(401, 'not_kept', null);
 }
 
+/** The session is open while this is asked, so the other tabs have to know whose it is. */
+async function offerPasskey(): Promise<void> {
+  try {
+    await recognise();
+  } catch {
+    // It says what is wrong.
+    return enter();
+  }
+  await show('offer');
+}
+
 async function show(next: typeof step.value): Promise<void> {
   [step.value, failure.value, code.value, tried.value] = [next, null, '', false];
   await nextTick();
@@ -94,7 +105,7 @@ async function ask(): Promise<void> {
 async function redeem(): Promise<void> {
   await run('code', async () => {
     await auth.redeemCode(email.value.trim(), code.value);
-    if (canUsePasskeys && !passkeyHere()) await show('offer');
+    if (canUsePasskeys && !passkeyHere()) await offerPasskey();
     else await enter();
   });
   if (failure.value) await askForCode();

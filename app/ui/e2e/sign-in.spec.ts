@@ -120,7 +120,6 @@ test('a browser that keeps no cookie hears of it', async ({ page }) => {
   await page.route('**/auth/code/redeem', (route) => route.fulfill({ status: 204 }));
   await page.goto('/');
   await signInWithCode(page, 'reader@example.org');
-  await page.getByRole('button', { name: 'Später' }).click();
   await expect(page.getByRole('alert')).toContainText('Der Browser hat die Anmeldung nicht behalten.');
 });
 
@@ -183,4 +182,38 @@ test('somebody else does not find what the person before had open', async ({ pag
   await signInWithCode(page, 'reader@example.org');
   await page.getByRole('button', { name: 'Später' }).click();
   await expect(page.getByRole('link', { name: 'Pflege' })).toHaveCount(0);
+});
+
+test('a tab hears who signs in in another one', async ({ page, context, baseURL }) => {
+  await as(page, 'editor', baseURL!);
+  await page.goto('/sources');
+  await expect(page.getByRole('link', { name: 'Pflege' }).first()).toBeVisible();
+  await as(page, 'nobody', baseURL!);
+  const other = await context.newPage();
+  await other.goto('/');
+  await signInWithCode(other, 'reader@example.org');
+  await expect(title(page)).toHaveText('Alle Werte haben eine Herkunft');
+  await expect(page.getByRole('link', { name: 'Pflege' })).toHaveCount(0);
+
+  // The passkey was offered to the one before.
+  await expect(other.getByRole('button', { name: 'Später' })).toBeVisible();
+  await as(page, 'editor', baseURL!);
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Pflege' }).first()).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Später' })).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Einstellungen' })).toBeVisible();
+});
+
+test('signing in again in one tab lets the others go on', async ({ page, context, baseURL }) => {
+  await as(page, 'editor', baseURL!);
+  await page.goto('/sources');
+  await expect(title(page)).toHaveText('Alle Werte haben eine Herkunft');
+  await as(page, 'nobody', baseURL!);
+  await page.getByRole('link', { name: 'Pflege' }).first().click();
+  await expect(title(page).filter({ visible: true })).toHaveText('Die Sitzung ist abgelaufen');
+  const other = await context.newPage();
+  await other.goto('/');
+  await signInWithCode(other, 'editor@example.org');
+  await expect(page).toHaveURL('/entries');
+  await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible();
 });

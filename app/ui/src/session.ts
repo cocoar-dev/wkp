@@ -14,9 +14,26 @@ interface Session {
 
 export const session = reactive<Session>({ state: 'loading', error: null, ownPage: false, me: null, sources: [] });
 
+/** Whom this tab works for. Null until that is known, and when the session ended. */
+let person: string | null = null;
+
+// All tabs share one session. When somebody else signs in in another one, whatever happened here would happen in that person's name.
+const tabs = new BroadcastChannel('wkp.session');
+tabs.onmessage = ({ data }: MessageEvent<string>) => {
+  if (data !== person) void loadSession();
+};
+
+/** Asks who is signed in now, and lets the other tabs know. */
+export async function recognise(): Promise<MeAnswer> {
+  const me = await api.me();
+  person = me.id;
+  tabs.postMessage(person);
+  return me;
+}
+
 export async function loadSession(): Promise<void> {
   try {
-    const me = await api.me();
+    const me = await recognise();
     // Nothing of what one person had open is for another one.
     if (session.me && session.me.id !== me.id) return location.reload();
     [session.me, session.ownPage] = [me, me.passkeys];
@@ -25,7 +42,10 @@ export async function loadSession(): Promise<void> {
   } catch (error) {
     session.error = error;
     const signedOut = error instanceof ApiError && error.status === 401;
-    if (signedOut) session.ownPage = await auth.options().then((options) => options.ownPage, () => false);
+    if (signedOut) {
+      person = null;
+      session.ownPage = await auth.options().then((options) => options.ownPage, () => false);
+    }
     session.state = signedOut ? 'signed_out' : 'failed';
   }
 }
@@ -34,7 +54,7 @@ export async function loadSession(): Promise<void> {
 // is left to the user.
 whenSignedOut(() => {
   if (!session.ownPage) return null;
-  session.state = 'signed_out';
+  [session.state, person] = ['signed_out', null];
   return new Promise((resolve) => {
     const stop = watch(() => session.state, (state) => {
       if (state !== 'ready') return;
