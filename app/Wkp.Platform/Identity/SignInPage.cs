@@ -55,9 +55,11 @@ internal static class SignInPage
             context.HttpContext.RequestServices.GetRequiredService<SignInLimits>().Step(context.HttpContext);
             return next(context);
         });
-        steps.MapPost("/code", async (HttpContext http, ProviderClient provider, CodeRequest request) =>
+        steps.MapPost("/code", async (HttpContext http, ProviderClient provider, SignInLimits limits, CodeRequest request) =>
         {
-            Granted(http, "code_invalid", await Ask(http, end => provider.SendCode(Entered(request.Email), http.Connection.RemoteIpAddress, end)));
+            var email = Entered(request.Email);
+            limits.Code(http);
+            Granted(http, "code_invalid", await Ask(http, end => provider.SendCode(email, http.Connection.RemoteIpAddress, end)));
             return Results.NoContent();
         });
         steps.MapPost("/code/redeem", (HttpContext http, ProviderClient provider, CodeProof proof) =>

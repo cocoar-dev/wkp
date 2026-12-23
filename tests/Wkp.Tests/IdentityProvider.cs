@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -47,7 +48,7 @@ internal sealed class IdentityProvider : HttpMessageHandler
     public (HttpStatusCode Status, string Error)? Failure { get; set; }
 
     /// <summary>What the service asked it for a browser: the path or the grant, and the address of the browser.</summary>
-    public List<(string What, string? Browser)> ForBrowsers { get; } = [];
+    public ConcurrentQueue<(string What, string? Browser)> ForBrowsers { get; } = [];
 
     public void Serve(IServiceCollection services) => services.Configure<OpenIdConnectOptions>("oidc", o =>
     {
@@ -146,7 +147,7 @@ internal sealed class IdentityProvider : HttpMessageHandler
     private void ForBrowser(HttpRequestMessage request, string what)
     {
         Assert.Equal("Basic " + Convert.ToBase64String("wkp-ui:not-a-secret"u8), request.Headers.Authorization!.ToString());
-        ForBrowsers.Add((what, request.Headers.TryGetValues("Modgud-Forwarded-For", out var address) ? address.Single() : null));
+        ForBrowsers.Enqueue((what, request.Headers.TryGetValues("Modgud-Forwarded-For", out var address) ? address.Single() : null));
     }
 
     private HttpResponseMessage Granted(string? idToken = null) =>

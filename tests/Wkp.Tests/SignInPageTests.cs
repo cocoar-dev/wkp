@@ -181,6 +181,25 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_browser_cannot_use_up_the_codes_of_everybody()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await Post("code", new { email = Email })).StatusCode);
+        }
+
+        var refused = await Post("code", new { email = Email });
+        Assert.Equal((HttpStatusCode.TooManyRequests, "rate_limited"), await Problem(refused));
+        Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 60, 180);
+        Assert.Equal(5, _provider.ForBrowsers.Count);
+
+        // The code that came goes on to open a session, and another browser gets one.
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("code/redeem", new { email = Email, code = "123456" })).StatusCode);
+        using var other = Browser(_host, address: "2001:db8:1:2::1");
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsJsonAsync("/auth/code", new { email = Email })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_flood_of_codes_does_not_reach_the_provider()
     {
         await SignIn();
@@ -191,7 +210,7 @@ public sealed class SignInPageTests(DatabaseServer server) : IAsyncLifetime
         });
         Assert.Contains(HttpStatusCode.TooManyRequests, await Task.WhenAll(guesses));
         // It has room for the question about the session.
-        Assert.InRange(_provider.ForBrowsers.Count, 25, 40);
+        Assert.InRange(_provider.ForBrowsers.Count, 30, 40);
         _host.Clock.Ahead += TimeSpan.FromSeconds(61);
         Assert.Equal(("read edit", 1), (await May(), _provider.Refreshed));
     }

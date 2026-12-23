@@ -8,17 +8,21 @@ namespace Wkp.Platform.Identity;
 /// <summary>
 /// Limits what people who are not signed in make this service ask the provider. Modgud counts the proofs that a client redeems together
 /// with its questions about sessions, 60 a minute. Without a limit here, a flood of wrong codes would keep it from saying that an account
-/// is locked.
+/// is locked. It also sends 600 codes an hour for a client, and few browsers must not use them up for everybody.
 /// </summary>
 internal sealed class SignInLimits : IDisposable
 {
-    private readonly PartitionedRateLimiter<HttpContext> _steps = PartitionedRateLimiter.Create<HttpContext, IPAddress>(
-        http => RateLimitPartition.GetTokenBucketLimiter(Network(http.Connection.RemoteIpAddress), _ => Bucket(10, TimeSpan.FromSeconds(10))));
+    private readonly PartitionedRateLimiter<HttpContext> _steps = ForEachBrowser(10, TimeSpan.FromSeconds(10));
+
+    private readonly PartitionedRateLimiter<HttpContext> _codes = ForEachBrowser(5, TimeSpan.FromMinutes(3));
 
     private readonly TokenBucketRateLimiter _proofs = new(Bucket(30, TimeSpan.FromSeconds(2)));
 
     /// <summary>One step of a sign-in in one browser.</summary>
     public void Step(HttpContext http) => Take(_steps.AttemptAcquire(http));
+
+    /// <summary>A code that one browser asks for. All of them together have no limit here: it would only be used up in place of the one of the provider.</summary>
+    public void Code(HttpContext http) => Take(_codes.AttemptAcquire(http));
 
     /// <summary>A proof that the provider has to look at, from all browsers together.</summary>
     public void Proof() => Take(_proofs.AttemptAcquire());
@@ -26,6 +30,7 @@ internal sealed class SignInLimits : IDisposable
     public void Dispose()
     {
         _steps.Dispose();
+        _codes.Dispose();
         _proofs.Dispose();
     }
 
@@ -39,6 +44,9 @@ internal sealed class SignInLimits : IDisposable
             }
         }
     }
+
+    private static PartitionedRateLimiter<HttpContext> ForEachBrowser(int atOnce, TimeSpan period) => PartitionedRateLimiter.Create<HttpContext, IPAddress>(
+        http => RateLimitPartition.GetTokenBucketLimiter(Network(http.Connection.RemoteIpAddress), _ => Bucket(atOnce, period)));
 
     /// <summary>This many at once, and then one more after each period.</summary>
     private static TokenBucketRateLimiterOptions Bucket(int atOnce, TimeSpan period) =>
