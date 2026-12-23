@@ -16,9 +16,11 @@ internal static class AgentEndpoint
     public const string Path = "/mcp";
     public const string Title = "WKP weather store";
 
-    private const string Instructions = """
+    private const string Instructions = $"""
         A store of weather data. It holds forecasts for the next days and what is typical for a month, which is never a forecast.
-        So far it only tells with get_coverage which sources it has and how old their data are.
+        get_weather answers for a place and some days: with a forecast for today and the nine days after it, and with what is typical beyond.
+        get_climate has the twelve typical months of a place, and find_climate finds where the weather of a month is typically as wanted.
+        Bring the coordinates of a place, and its elevation if you know it. {AgentTools.NotKnown}
         Read the notes of an answer before you use it. When you pass data on, name its sources with their attribution.
         """;
 

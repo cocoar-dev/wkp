@@ -25,7 +25,7 @@ builder.AddIdentity(settings.GetConfig<AuthSettings>()!);
 builder.Services.AddLog()
     .AddStore()
     .AddSingleton<TypicalWeather>()
-    .AddSingleton<PlaceWeather>()
+    .AddSingleton<PlaceWeather>().AddSingleton<ClimateSearch>()
     .AddSingleton<WeatherQuestions>()
     .AddSingleton<Turns>()
     .AddSingleton<DatabaseState>()

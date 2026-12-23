@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using System.Security.Claims;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Forecasts;
@@ -37,14 +38,49 @@ internal static class WeatherEndpoints
             [Description("The first day at the place, such as 2027-05-01.")] DateOnly from,
             [Description("The last day. A period has at most 62 days.")] DateOnly until,
             [Description(Languages)] string? lang, PlaceWeather weather, CancellationToken cancellationToken) =>
-            weather.Answer(new(lat, lon, elevation, from, until), Spoken(lang), cancellationToken)).AddEndpointFilter(PlainNumbers);
+            weather.Answer(new(lat, lon, elevation, from, until), Spoken(lang), cancellationToken)).AddEndpointFilter(PlainQuery);
 
         read.MapPost("/weather/query", (WeatherQuery query, ClaimsPrincipal user, WeatherQuestions questions, CancellationToken cancellationToken) =>
             questions.Answer(query, Spoken(query.Lang), user, cancellationToken)).LimitEachQuestion();
 
         read.MapGet("/climate", (
             double lat, double lon, [Description(Elevation)] double? elevation, [Description(Languages)] string? lang, TypicalWeather typical, CancellationToken cancellationToken) =>
-            typical.Year(lat, lon, elevation, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainNumbers);
+            typical.Year(lat, lon, elevation, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainQuery);
+
+        read.MapGet("/climate/search", (
+            [Description("The month, from 1 to 12.")] int month,
+            [Description("The center of the area, together with 'lon' and 'radiusKm'. Without an area the search is for the whole world.")] double? lat,
+            double? lon, double? radiusKm,
+            [Description("Another way to name the area: west,south,east,north in degrees. West may be greater than east, across the date line.")] string? bbox,
+            [Description("Degrees Celsius. All limits belong to the allowed values.")] double? minTemperatureMax, double? maxTemperatureMax,
+            double? minTemperatureMin, double? maxTemperatureMin,
+            [Description("The share of days with at least 1 mm of rain, from 0 to 1.")] double? minRainDayShare, double? maxRainDayShare,
+            [Description("Millimetres per month.")] double? minRainAmount, double? maxRainAmount,
+            [Description("Hours per day.")] double? minSunshineHours, double? maxSunshineHours,
+            [Description("Hours from sunrise to sunset.")] double? minDayLength, double? maxDayLength,
+            [Description("One or more traits, separated by commas, such as 'warm,hot'. '/reference' lists them.")] string? temperature, string? sun, string? rain, bool? heavyRain,
+            [Description("'distance' or the name of a value, with '-' before it for the greatest first.")] string? sort,
+            [Description("How many results at most, up to 50.")] int? limit,
+            [Description(Languages)] string? lang, ClimateSearch search, CancellationToken cancellationToken) =>
+            search.Find(new(month)
+            {
+                Lat = lat,
+                Lon = lon,
+                RadiusKm = radiusKm,
+                Bbox = bbox,
+                Temperature = temperature,
+                Sun = sun,
+                Rain = rain,
+                HeavyRain = heavyRain,
+                Sort = sort,
+                Limit = limit,
+                TemperatureMax = new(minTemperatureMax, maxTemperatureMax),
+                TemperatureMin = new(minTemperatureMin, maxTemperatureMin),
+                RainDayShare = new(minRainDayShare, maxRainDayShare),
+                RainAmount = new(minRainAmount, maxRainAmount),
+                SunshineHours = new(minSunshineHours, maxSunshineHours),
+                DayLength = new(minDayLength, maxDayLength),
+            }, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainQuery);
     }
 
     private static Language Spoken(string? lang) => lang switch
@@ -54,14 +90,25 @@ internal static class WeatherEndpoints
         _ => throw ProblemException.Invalid("'lang' must be 'en' or 'de'."),
     };
 
-    /// <summary>A comma would count as a separator of thousands: <c>4,8</c> would silently become 48, a place far away.</summary>
-    private static ValueTask<object?> PlainNumbers(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    /// <summary>
+    /// A misspelled name would silently ask another question. And a comma would count as a separator of thousands: <c>4,8</c> would
+    /// silently become 48, a place far away.
+    /// </summary>
+    private static ValueTask<object?> PlainQuery(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        foreach (var name in (string[])["lat", "lon", "elevation"])
+        var known = context.HttpContext.GetEndpoint()!.Metadata.GetRequiredMetadata<MethodInfo>().GetParameters()
+            .Where(p => p.ParameterType != typeof(CancellationToken) && (p.ParameterType.IsValueType || p.ParameterType == typeof(string)))
+            .ToDictionary(p => p.Name!, p => p.ParameterType != typeof(string), StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in context.HttpContext.Request.Query)
         {
-            if (context.HttpContext.Request.Query[name].ToString().Contains(','))
+            if (!known.TryGetValue(name, out var isNumber))
             {
-                throw ProblemException.Invalid($"'{name}' must be one number with a point for the decimals.");
+                throw ProblemException.Invalid($"The question has a parameter that is unknown here. There are: {string.Join(", ", known.Keys)}.");
+            }
+
+            if (isNumber && value.ToString().Contains(','))
+            {
+                throw ProblemException.Invalid($"'{name}' must be one value, with a point for the decimals.");
             }
         }
 

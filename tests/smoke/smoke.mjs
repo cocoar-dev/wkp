@@ -121,6 +121,8 @@ try {
   await docker("exec", platform, "dotnet", "Wkp.Platform.dll", "publish", "--source", "dwd-climat");
   const year = await json(await get("/api/v1/climate?lat=48.1&lon=16&elevation=210", reader), 200);
   assert.deepEqual(year.months.map(month => month.values.temperatureMax), Array(12).fill(21.5));
+  const found = await json(await get("/api/v1/climate/search?month=5&minTemperatureMax=20", reader), 200);
+  assert.deepEqual(found.results.map(result => result.station), ["Example"]);
   passed("answers from its store");
 
   // Agents

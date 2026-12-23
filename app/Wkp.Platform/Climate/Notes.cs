@@ -56,6 +56,22 @@ internal static class Notes
         "Without an elevation in the question nobody checked whether the stations are at a similar height. In the mountains the values can be far off.",
         "Ohne Höhe in der Frage ist nicht geprüft, ob die Stationen ähnlich hoch liegen. Im Gebirge können die Werte weit daneben liegen.");
 
+    public static Note StationsOnly(Language language) => Say(language, "stations_only",
+        "The results are weather stations and no destinations. Whether a place is worth a visit is not known here.",
+        "Die Treffer sind Wetterstationen und keine Reiseziele. Ob sich ein Ort lohnt, ist hier nicht bekannt.");
+
+    public static Note StationsUnknown(int count, IEnumerable<Quantity> quantities, Language language) => Say(language, "stations_without_values",
+        $"Stations that lack a value of the search are no results, even if nothing else speaks against them: {count}. Missing: {List(quantities, Language.En)}.",
+        $"Stationen ohne einen gesuchten Wert sind keine Treffer, auch wenn sonst nichts gegen sie spricht: {count}. Es fehlen: {List(quantities, Language.De)}.");
+
+    public static Note MoreResults(Language language) => Say(language, "more_results",
+        "There are more results than the limit allows. Narrow the search or sort it in another way.",
+        "Es gibt mehr Treffer, als die Grenze erlaubt. Die Suche enger fassen oder anders sortieren.");
+
+    public static Note NoResults(Language language) => Say(language, "no_results",
+        "No station has all that was asked for. Wider limits or a larger area may help.",
+        "Keine Station erfüllt alles Gesuchte. Weitere Grenzen oder ein größeres Gebiet können helfen.");
+
     private static string List(IEnumerable<Quantity> quantities, Language language) => List(quantities.Select(q => q.Field), language);
 
     private static string List(IEnumerable<string> fields, Language language) =>

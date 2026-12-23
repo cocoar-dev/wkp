@@ -43,7 +43,7 @@ public sealed class SourceTests(DatabaseServer server)
         Assert.Equal("new", health.GetProperty("sources")[1].GetProperty("release").GetString());
 
         var coverage = await Coverage(platform);
-        Assert.Empty(Notes(coverage));
+        Assert.Equal([AgentTools.NotKnown], Notes(coverage));
         var forecast = coverage.GetProperty("sources")[1];
         Assert.Equal(("forecast", "Data: forecast", "new", false),
             (forecast.GetProperty("kind").GetString(), forecast.GetProperty("attribution").GetString(), forecast.GetProperty("release").GetString(),

@@ -144,7 +144,7 @@ public sealed class AgentAccessTests(DatabaseServer server) : IAsyncLifetime
                 },
             },
         }, web));
-        Assert.Single(await agent.ListToolsAsync());
+        Assert.Contains("get_weather", (await agent.ListToolsAsync()).Select(t => t.Name));
         Assert.Equal((AgentAddress, "S256"), (provider.Asked["resource"], provider.Asked["code_challenge_method"]));
         Assert.Equal(scope.Split(' ').Order(), provider.Asked["scope"]!.Split(' ').Order());
     }

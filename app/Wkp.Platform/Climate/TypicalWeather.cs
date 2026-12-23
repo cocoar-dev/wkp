@@ -42,9 +42,9 @@ public sealed record TypicalPeriod(DateOnly From, DateOnly Until, TypicalValues 
 public sealed class TypicalWeather(WeatherReader weather, Sources sources, TimeProvider clock)
 {
     /// <summary>The last ten complete years, or the ten before the last one until the import of a new year has run.</summary>
-    private const int RecentYears = 11;
-    private const int MinYears = 10;
-    private const int MinRecentYears = 8;
+    internal const int RecentYears = 11;
+    internal const int MinYears = 10;
+    internal const int MinRecentYears = 8;
 
     /// <summary>The twelve months at a place.</summary>
     public async Task<ClimateAnswer> Year(double lat, double lon, double? elevation, Language language, CancellationToken cancellationToken)
@@ -55,14 +55,16 @@ public sealed class TypicalWeather(WeatherReader weather, Sources sources, TimeP
             var known = await Read(snapshot, place, clock.GetUtcNow());
             return (known, await sources.Named(snapshot, known.Values.Select(k => k.Origin.Source)));
         }, cancellationToken);
-        // Any year that is no leap year.
         var months = Enumerable.Range(1, 12).Select(month =>
         {
-            var first = new DateOnly(2026, month, 1);
-            return new TypicalMonth(month, Values(known, place, first, first.AddMonths(1).AddDays(-1), language));
+            var (first, last) = DaysOf(month);
+            return new TypicalMonth(month, Values(known, place, first, last, language));
         });
         return new(place, [.. months], Origins(known), [.. About(known, place, language)], credits);
     }
+
+    /// <summary>In any year that is no leap year.</summary>
+    internal static (DateOnly First, DateOnly Last) DaysOf(int month) => (new(2026, month, 1), new(2026, month, DateTime.DaysInMonth(2026, month)));
 
     /// <summary>The average of some days.</summary>
     internal static TypicalPeriod Period(Dictionary<Quantity, Claim> known, Place place, DateOnly from, DateOnly until, Language language) =>
@@ -96,16 +98,23 @@ public sealed class TypicalWeather(WeatherReader weather, Sources sources, TimeP
     private static TypicalValues Values(Dictionary<Quantity, Claim> known, Place place, DateOnly from, DateOnly until, Language language)
     {
         var days = Enumerable.Range(0, until.DayNumber - from.DayNumber + 1).Select(i => from.AddDays(i).Month - 1).ToArray();
-        double? Average(Quantity quantity, int digits) =>
-            known.TryGetValue(quantity, out var claim) ? Math.Round(days.Average(month => (double)claim.Months[month]), digits) : null;
-        var temperature = Average(Quantity.TemperatureMax, 1);
-        var (share, amount) = (Average(Quantity.RainDayShare, 2), Average(Quantity.RainAmount, 0));
-        var sunshine = Average(Quantity.SunshineHours, 1);
+        return Values(quantity => known.TryGetValue(quantity, out var claim) ? days.Average(month => (double)claim.Months[month]) : null, place.Lat, from, until, language);
+    }
+
+    /// <param name="average">Of the days, not rounded.</param>
+    internal static TypicalValues Values(Func<Quantity, double?> average, double lat, DateOnly from, DateOnly until, Language language)
+    {
+        double? Value(Quantity quantity) => average(quantity) is { } value ? quantity.Round(value) : null;
+        var temperature = Value(Quantity.TemperatureMax);
+        var (share, amount) = (Value(Quantity.RainDayShare), Value(Quantity.RainAmount));
+        var sunshine = Value(Quantity.SunshineHours);
         // From the rounded values, so that the words fit the numbers beside them.
         var traits = Traits.Of(temperature, sunshine, share, amount);
-        return new(temperature, Average(Quantity.TemperatureMin, 1), share, amount, sunshine, Math.Round(Sun.AverageHours(place.Lat, from, until), 1),
+        return new(temperature, Value(Quantity.TemperatureMin), share, amount, sunshine, DayLength(lat, from, until),
             traits, Traits.Sentence(traits, language));
     }
+
+    internal static double DayLength(double lat, DateOnly from, DateOnly until) => Math.Round(Sun.AverageHours(lat, from, until), 1);
 
     private static Dictionary<string, Origin> Origins(Dictionary<Quantity, Claim> known) => known.ToDictionary(k => k.Key.Field, k => k.Value.Origin);
 

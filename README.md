@@ -77,14 +77,31 @@ An import tool needs a login role of its own with nothing but the rights of [imp
 | `/api/v1/weather?lat=&lon=&elevation=&from=&until=&lang=` | The weather at a place for a period of up to 62 days: `forecast` for each day that has one, and `typical` for the days after them |
 | `POST /api/v1/weather/query` | The same for up to 50 questions at once: `{"questions": [{"lat": 48.2, "lon": 16.4, "elevation": 180, "from": "2027-05-01", "until": "2027-05-08"}], "lang": "en"}`. Each one has its own answer or error, in the same order, and counts for the load on its own. |
 | `/api/v1/climate?lat=&lon=&elevation=&lang=` | What is typical at a place for each month |
+| `/api/v1/climate/search?month=&…` | Where the weather of a month is typically as wanted. See below. |
 | `/api/v1/reference` | The sources with their licenses, and the limits behind words such as `warm` |
 | `/api/v1/intake`, `/api/v1/deliveries` | What import tools delivered, with the results of the checks. Seal, publish or reject it here. Needs `wkp:publish`. |
 | `/api/v1/openapi.json` | The description of the API |
-| `/mcp` | Tools for agents through the [Model Context Protocol](https://modelcontextprotocol.io): `get_coverage` tells the sources and how old their data are |
+| `/mcp` | Tools for agents through the [Model Context Protocol](https://modelcontextprotocol.io): `get_weather`, `get_climate`, `find_climate` and `get_coverage` ask the same as the API |
 | `/health/live`, `/health/ready` | Whether the process runs, and whether it can answer |
 | `/health/data` | How old the data of each source are, and whether the newest forecast was refused. Both are warnings, the status stays `200`. |
 
 Every value comes with its station or place, its distance, and its years or the time of the forecast, and every answer with the attribution that the licenses ask for. A value nobody knows is missing. Give the `elevation` where you know it: without it, a station on a mountain can speak for the valley.
+
+### Search
+
+`/api/v1/climate/search?month=9&lat=48.2&lon=16.4&radiusKm=1500&minTemperatureMax=25&maxRainDayShare=0.25` finds stations up to 1,500 km away with at least 25 °C and rain on at most a quarter of the days in September.
+
+| Parameter | Meaning |
+|---|---|
+| `month` | 1 to 12 |
+| `lat`, `lon`, `radiusKm` or `bbox=west,south,east,north` | The area. Without one the search is for the whole world. |
+| `min…` and `max…` with `TemperatureMax`, `TemperatureMin`, `RainDayShare`, `RainAmount`, `SunshineHours`, `DayLength` | Limits for the values. The limits themselves are allowed. |
+| `temperature`, `sun`, `rain`, `heavyRain` | The same in words, such as `temperature=warm,hot`. `/api/v1/reference` lists them. |
+| `sort`, `limit` | `distance` or the name of a value, with `-` before it for the greatest first. Up to 50 results, 20 by default. |
+
+A result is a weather station with its own values, and no destination. Stations within 25 km and at a similar height share one result. A station that lacks a value of the search is no result, and the answer says how many of them there are.
+
+### Agents
 
 `/mcp` takes bearer tokens only, never the session of a browser. A client without a token learns from the answer where to sign in. In development without a provider, it needs the header `X-WKP-Request: 1`:
 
