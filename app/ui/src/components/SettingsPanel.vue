@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { CoarButton, CoarFormField, CoarSegmentedControl } from '@cocoar/vue-ui';
-import { computed } from 'vue';
-import { api } from '../api/client';
+import { computed, ref } from 'vue';
+import { auth } from '../api/client';
 import { useFeedback } from '../feedback';
 import { type Language, useText } from '../i18n';
+import { NoPasskey, canUsePasskeys, setUpPasskey } from '../passkey';
 import { theme } from '../preferences';
 import { session } from '../session';
 
 const { t, language, setLanguage } = useText();
-const { fail } = useFeedback();
+const { done, fail } = useFeedback();
+const settingUp = ref(false);
 const languages: { value: Language; label: string }[] = [
   { value: 'de', label: 'Deutsch' },
   { value: 'en', label: 'English' },
@@ -19,9 +21,22 @@ const themes = computed(() => [
   { value: 'system' as const, label: t('settings.system') },
 ]);
 
+async function addPasskey(): Promise<void> {
+  settingUp.value = true;
+  try {
+    await setUpPasskey();
+    done(t('settings.passkeyDone.title'), t('settings.passkeyDone.text'));
+  } catch (error) {
+    // Whoever cancels knows.
+    if (!(error instanceof NoPasskey)) fail(error);
+  } finally {
+    settingUp.value = false;
+  }
+}
+
 async function signOut(): Promise<void> {
   try {
-    await api.signOut();
+    await auth.signOut();
     location.assign('/');
   } catch (error) {
     fail(error);
@@ -41,6 +56,7 @@ async function signOut(): Promise<void> {
     <CoarFormField :label="t('settings.theme')">
       <CoarSegmentedControl v-model="theme" :options="themes" :aria-label="t('settings.theme')" full-width />
     </CoarFormField>
+    <CoarButton v-if="canUsePasskeys && session.me?.passkeys" variant="secondary" size="s" icon-start="fingerprint-pattern" :loading="settingUp" @click="addPasskey">{{ t('settings.passkey') }}</CoarButton>
     <CoarButton v-if="session.me?.signIn === 'oidc'" variant="secondary" size="s" icon-start="log-out" @click="signOut">{{ t('settings.signOut') }}</CoarButton>
   </div>
 </template>

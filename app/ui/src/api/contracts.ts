@@ -16,10 +16,25 @@ export interface MapSettings {
   glyphsUrl?: string;
 }
 
+export interface SignInOptions {
+  /** Whether this page asks for a code or a passkey itself. Otherwise `/auth/sign-in` leads to the provider. */
+  ownPage: boolean;
+}
+
+/** What the browser needs for one use of a passkey, in the JSON of WebAuthn. */
+export interface PasskeyCeremony<T> {
+  ceremonyId: string;
+  options: T;
+}
+
 export interface MeAnswer {
+  /** Tells apart people of the same name. */
+  id: string;
   name: string;
   permissions: Permission[];
   signIn: 'oidc' | 'development';
+  /** Whether this session can set up a passkey here. */
+  passkeys: boolean;
   map: MapSettings;
   agentAddress?: string;
 }

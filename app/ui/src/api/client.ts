@@ -6,6 +6,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly detail: string | null,
+    /** Seconds until it makes sense to try again, when the service says so. */
+    readonly retryAfter: number | null = null,
   ) {
     super(detail ?? code);
   }
@@ -38,11 +40,30 @@ async function request<T>(method: string, path: string, options: { query?: Query
   }
   if (response.ok) return content as T;
   const problem = content as { code?: string; detail?: string } | null;
-  throw new ApiError(response.status, problem?.code ?? `http_${response.status}`, problem?.detail ?? null);
+  throw new ApiError(response.status, problem?.code ?? `http_${response.status}`, problem?.detail ?? null, Number(response.headers.get('Retry-After')) || null);
 }
 
-const get = <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>('GET', `/api/v1${path}`, { query, signal });
-const post = <T>(path: string, body: object = {}) => request<T>('POST', `/api/v1${path}`, { body });
+let signedInAgain: () => Promise<void> | null = () => null;
+/** Sets what a question waits for when nobody is signed in any more. Null when there is nothing to wait for. */
+export function whenSignedOut(wait: typeof signedInAgain): void {
+  signedInAgain = wait;
+}
+
+/** Asks the API. A question that finds nobody signed in was not even looked at, so it can be asked again after that. */
+async function ask<T>(...question: Parameters<typeof request>): Promise<T> {
+  for (;;) {
+    try {
+      return await request<T>(...question);
+    } catch (error) {
+      const again = error instanceof ApiError && error.status === 401 ? signedInAgain() : null;
+      if (!again) throw error;
+      await again;
+    }
+  }
+}
+
+const get = <T>(path: string, query?: Query, signal?: AbortSignal) => ask<T>('GET', `/api/v1${path}`, { query, signal });
+const post = <T>(path: string, body: object = {}) => ask<T>('POST', `/api/v1${path}`, { body });
 
 export interface PlaceQuestion {
   lat: number;
@@ -57,7 +78,8 @@ const at = ({ lat, lon, elevation }: PlaceQuestion): Query => ({ lat, lon, eleva
 export type When = { month: number; date?: undefined } | { date: string; month?: undefined };
 
 export const api = {
-  me: () => get<C.MeAnswer>('/me'),
+  /** Says at once when nobody is signed in. */
+  me: () => request<C.MeAnswer>('GET', '/api/v1/me'),
   reference: () => get<C.ReferenceAnswer>('/reference'),
   places: (q: string, signal?: AbortSignal) => get<C.PlacesAnswer>('/places', { q }, signal),
   weather: (place: PlaceQuestion, from: string, until: string, lang: string) => get<C.WeatherAnswer>('/weather', { ...at(place), from, until, lang }),
@@ -76,5 +98,18 @@ export const api = {
   changes: (id: number, field?: C.MonthField) => get<C.DeliveryChanges>(`/deliveries/${id}/changes`, { field }),
   publish: (id: number, force: boolean, note?: string) => post<C.SealedDelivery>(`/deliveries/${id}/publish`, { force, note }),
   reject: (id: number, note: string) => post<C.SealedDelivery>(`/deliveries/${id}/reject`, { note }),
-  signOut: () => request<null>('POST', '/auth/sign-out'),
+};
+
+const step = <T>(path: string, body?: object) => request<T>('POST', `/auth/${path}`, { body });
+
+/** The steps of signing in. They answer with a cookie that no script can read. */
+export const auth = {
+  options: () => request<C.SignInOptions>('GET', '/auth/options'),
+  sendCode: (email: string) => step<null>('code', { email }),
+  redeemCode: (email: string, code: string) => step<null>('code/redeem', { email, code }),
+  beginPasskey: () => step<C.PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>>('passkey/begin'),
+  redeemPasskey: (ceremonyId: string, credential: AuthenticationResponseJSON) => step<null>('passkey', { ceremonyId, credential }),
+  beginNewPasskey: () => step<C.PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>('passkeys/begin'),
+  addPasskey: (ceremonyId: string, credential: RegistrationResponseJSON) => step<null>('passkeys', { ceremonyId, credential }),
+  signOut: () => step<null>('sign-out'),
 };

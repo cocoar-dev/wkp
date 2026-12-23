@@ -10,10 +10,12 @@ using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Api;
 
+/// <param name="Id">Tells apart people of the same name.</param>
 /// <param name="SignIn"><c>oidc</c>, or <c>development</c> where everybody at this computer is signed in.</param>
+/// <param name="Passkeys">Whether this person can set up a passkey here, for <c>/auth/passkeys</c>.</param>
 /// <param name="Map">Where the user interface gets its map from.</param>
 /// <param name="AgentAddress">Where agents connect to, if the settings name it.</param>
-public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
+public sealed record MeAnswer(string Id, string Name, IReadOnlyList<string> Permissions, string SignIn, bool Passkeys, MapSettings Map, string? AgentAddress);
 
 /// <summary>The section <c>Map</c> of the configuration: where the browser gets the map from.</summary>
 /// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>
@@ -35,7 +37,9 @@ internal static class WeatherEndpoints
     {
         var api = app.MapGroup("/api/v1");
         api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth, MapSettings map) =>
-            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map, auth.Agents.Address))
+            new MeAnswer(
+                user.Identifier(), user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development",
+                auth.OwnPage && user.Identity?.AuthenticationType == IdentitySetup.Provider, map, auth.Agents.Address))
             .RequireAuthorization();
 
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();

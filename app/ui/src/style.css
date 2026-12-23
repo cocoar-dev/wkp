@@ -99,6 +99,10 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
+a {
+  color: var(--coar-text-accent-primary);
+}
+
 .muted {
   color: var(--coar-text-neutral-secondary);
 }

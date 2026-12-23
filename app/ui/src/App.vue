@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CoarAvatar, CoarButton, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner } from '@cocoar/vue-ui';
+import { CoarAvatar, CoarButton, CoarNavbar, CoarOverlayHost, CoarPopover, CoarSpinner, useOverlay } from '@cocoar/vue-ui';
 import { computed, watch, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import BrandMark from './components/BrandMark.vue';
@@ -11,33 +11,42 @@ import { useFeedback } from './feedback';
 import { useText } from './i18n';
 import { narrow } from './preferences';
 import { loadSession, may, session, signIn } from './session';
+import SignInView from './views/SignInView.vue';
 import { refreshWaiting } from './waiting';
 
 const route = useRoute();
 const { t } = useText();
 const { describe } = useFeedback();
+const overlays = useOverlay();
 const allowed = computed(() => may(route.meta.needs ?? 'read'));
 
 const titles = { look: 'nav.look', search: 'nav.search', entries: 'nav.entries', sources: 'nav.sources', delivery: 'nav.sources' } as const;
 watchEffect(() => {
+  if (session.state === 'signed_out') return void (document.title = `${t('signIn.action')} · ${t('app.name')}`);
   const page = titles[route.name as keyof typeof titles];
   document.title = page ? `${t(page)} · ${t('app.name')}` : t('app.name');
 });
-watch(() => session.state, (state) => state === 'ready' && refreshWaiting());
+watch(() => session.state, (state) => {
+  if (state === 'ready') void refreshWaiting();
+  // An open dialog would lie over the sign-in page and keep the keyboard to itself.
+  if (state === 'signed_out') overlays.closeAll();
+});
 </script>
 
 <template>
   <a class="visually-hidden" href="#content">{{ t('app.skip') }}</a>
   <div v-if="session.state === 'loading'" class="middle"><CoarSpinner size="l" :label="t('coar.ui.button.loading')" /></div>
+  <SignInView v-else-if="session.state === 'signed_out' && session.ownPage" />
   <main v-else-if="session.state !== 'ready'" class="middle">
-    <StateMessage v-if="session.state === 'signed_out'" icon="lock" :title="t('signIn.title')" :text="t('signIn.text')">
+    <StateMessage v-if="session.state === 'signed_out'" icon="lock" :title="t('signIn.title')" :text="t('signIn.needed')">
       <CoarButton icon-start="log-in" @click="signIn">{{ t('signIn.action') }}</CoarButton>
     </StateMessage>
     <StateMessage v-else icon="triangle-alert" :title="t('error.title')" :text="describe(session.error)">
       <CoarButton icon-start="refresh-cw" @click="loadSession">{{ t('action.reload') }}</CoarButton>
     </StateMessage>
   </main>
-  <div v-else class="shell">
+  <!-- Stays as it is while somebody whose session ended signs in again. -->
+  <div v-if="session.me" v-show="session.state === 'ready'" class="shell">
     <CoarNavbar class="top" :elevated="false" bordered>
       <template #start>
         <RouterLink class="plain brand" :to="{ name: 'look' }"><BrandMark /><span>{{ t('app.name') }}</span></RouterLink>

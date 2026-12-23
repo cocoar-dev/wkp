@@ -6,6 +6,9 @@ public sealed class ProblemException(int status, string code, string detail) : E
     public int Status { get; } = status;
     public string Code { get; } = code;
 
+    /// <summary>In seconds, when it is known how long to wait.</summary>
+    public int? RetryAfter { get; init; }
+
     public static ProblemException Invalid(string detail) => new(StatusCodes.Status400BadRequest, "invalid", detail);
 
     public static ProblemException NotFound(string detail) => new(StatusCodes.Status404NotFound, "not_found", detail);

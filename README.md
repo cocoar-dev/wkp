@@ -22,6 +22,7 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 | `Auth__Authority` | The issuer of the OpenID Connect provider. Only the environment `Development` runs without one, and then serves this computer only. |
 | `Auth__Audience` | What tokens for the API must be issued for |
 | `Auth__ClientId`, `Auth__ClientSecret`, `Auth__Scope` | For the sign-in with a browser. Without them the API takes bearer tokens only. |
+| `Auth__OwnPage` | `true` lets people sign in on a page of the user interface, see [Sign-in](#sign-in). |
 | `Auth__Agents__Address` | The address of `/mcp` as agents reach it, such as `https://weather.example/mcp`. A token issued for it opens `/mcp` and nothing else. Without this setting agents need a token for `Auth__Audience`. |
 | `Auth__Agents__Scope` | The scopes for agents. Without it those of `Auth__Scope`. |
 | `Load__Parallel` (16), `Load__Waiting` (100), `Load__TimeoutSeconds` (10) | How much the service does at the same time. It refuses the rest with `503` and `Retry-After`. |
@@ -29,7 +30,23 @@ The service needs PostgreSQL with PostGIS. It reads its settings from `data/conf
 | `Places__Address` | A place catalog, to find places by their name. It answers `/api/v1/places?q=&limit=` with `items` that have a `name`, a `position` with `lat` and `lon`, and maybe an `address` with `locality` and `country`. Without it the names of stations and of the places in forecasts are known. |
 | `Places__TokenAddress`, `Places__ClientId`, `Places__ClientSecret`, `Places__Scope` | Where the service gets its own token for the place catalog, with the grant `client_credentials` |
 
-The permissions are `wkp:read`, `wkp:edit` and `wkp:publish`. Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly.
+Behind a proxy that ends TLS, the service needs `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` to name its own address correctly.
+
+## Sign-in
+
+`Auth__ClientId` and `Auth__ClientSecret` name the client with which people sign in to the user interface. They do so on the page of the identity provider, which leads back to `/auth/callback`.
+
+With [Modgud](https://github.com/cocoar-dev/modgud) as the provider and `Auth__OwnPage=true`, the user interface asks for a code by e-mail or a passkey itself. Its page still leads to the one of the provider, for a password and everything else. The service passes the code or the passkey on, and the browser never gets a token. In Modgud this needs the native passwordless grants of the realm, and for the client:
+
+- the grants `authorization_code`, `refresh_token`, `urn:cocoar:otp` and `urn:cocoar:passkey`,
+- the capability `cap:trusted-forwarder`. Modgud limits the attempts of each address, and the service tells it which one the browser has. Behind a proxy it knows that only with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+- the host name of the user interface as the RP ID for passkeys.
+
+A session ends when nobody has used it for 30 days, or after 8 hours when the provider gives no refresh token (`offline_access` in `Auth__Scope`). It survives a restart: the database keeps it, sealed with a key that only the cookie of the browser holds.
+
+## Permissions
+
+They are `wkp:read`, `wkp:edit` and `wkp:publish`, and the identity provider grants them. A change there holds with the next token. For the user interface that takes a minute at most when `Auth__Scope` contains `offline_access` and the provider gives refresh tokens: while somebody works, the service asks once a minute what that person may do, and ends the session of a locked account. While the provider does not answer, the last permissions hold. Without refresh tokens they hold until the session ends.
 
 ## User interface
 
@@ -39,7 +56,7 @@ To work on it, run one of these in `app/ui` after `corepack enable` and `pnpm in
 
 | Command | Purpose |
 |---|---|
-| `pnpm dev` | With made-up data and no service. The cookie `mock-user` with `reader`, `editor` or `publisher` chooses who is signed in. |
+| `pnpm dev` | With made-up data and no service. The cookie `mock-user` with `reader`, `editor` or `publisher` chooses who is signed in, and `nobody` leads to the sign-in page. Every code there is `123456`. |
 | `pnpm dev:api` | With the service on `http://localhost:5190` |
 | `pnpm theme` | With the Theme Editor, which writes `src/theme.json` and the styles for it |
 

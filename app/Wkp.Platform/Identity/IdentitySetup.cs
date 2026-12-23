@@ -25,14 +25,19 @@ internal static class IdentitySetup
     private const string ChangeHeader = "X-WKP-Request";
 
     private static readonly string[] Algorithms = [SecurityAlgorithms.RsaSha256, SecurityAlgorithms.EcdsaSha256];
-    private static readonly TimeSpan Session = TimeSpan.FromHours(8);
+
+    /// <summary>How long a session holds after its last use when the provider is asked in between.</summary>
+    private static readonly TimeSpan Lasting = TimeSpan.FromDays(30);
+
+    /// <summary>How long a session holds whose permissions nobody can ask for again. Whoever leaves the browser open signs in again on the next day.</summary>
+    private static readonly TimeSpan Unasked = TimeSpan.FromHours(8);
 
     public static void AddIdentity(this WebApplicationBuilder builder, AuthSettings settings)
     {
         settings.Validate(builder.Environment);
         var permissions = new Permissions(settings);
         builder.Services.AddSingleton(permissions);
-        // Sessions end with the process. The next request signs in again at the provider, and no key needs a place to be kept.
+        // For the way to the provider and back. A session needs no key of the service, see SessionStore.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
         var authorization = builder.Services.AddAuthorizationBuilder();
@@ -73,6 +78,8 @@ internal static class IdentitySetup
         if (settings.HasSignIn)
         {
             authentication.AddCookie(Cookie, KeepSession).AddOpenIdConnect(Provider, o => SignIn(o, settings, permissions));
+            builder.Services.AddSingleton<ProviderClient>().AddSingleton<SessionStore>().AddSingleton<Sessions>();
+            builder.Services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<Sessions>((o, sessions) => o.SessionStore = sessions);
         }
     }
 
@@ -127,6 +134,8 @@ internal static class IdentitySetup
 
             return Results.NoContent();
         }).AllowAnonymous().ExcludeFromDescription();
+
+        app.MapSignInPage(settings);
     }
 
     /// <summary>Only a path of this site, so that a link to the sign-in cannot lead somewhere else.</summary>
@@ -156,9 +165,21 @@ internal static class IdentitySetup
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.Path = "/";
-        // Permissions are read at the sign-in. A session that renews itself would keep them forever.
-        options.ExpireTimeSpan = Session;
-        options.SlidingExpiration = false;
+        options.TicketDataFormat = new SessionCookie();
+        options.ExpireTimeSpan = Unasked;
+        options.SlidingExpiration = true;
+        options.Events.OnCheckSlidingExpiration = context =>
+        {
+            context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
+            return Task.CompletedTask;
+        };
+        options.Events.OnSigningIn = context =>
+        {
+            var lasts = context.Properties.GetTokenValue(ProviderClient.RefreshToken) is { Length: > 0 };
+            (context.Properties.IsPersistent, context.Properties.AllowRefresh) = (lasts, lasts);
+            context.Properties.ExpiresUtc = context.Properties.IssuedUtc + (lasts ? Lasting : Unasked);
+            return Task.CompletedTask;
+        };
         // The API answers with a status, the user interface decides when to sign in.
         options.Events.OnRedirectToLogin = context => Status(context, StatusCodes.Status401Unauthorized);
         options.Events.OnRedirectToAccessDenied = context => Status(context, StatusCodes.Status403Forbidden);
@@ -180,7 +201,8 @@ internal static class IdentitySetup
         options.ResponseType = "code";
         options.ResponseMode = "query";
         options.UsePkce = true;
-        options.SaveTokens = false;
+        // For the session, which takes the two it needs.
+        options.SaveTokens = true;
         options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
         options.NonceCookie.SameSite = SameSiteMode.Lax;
@@ -201,12 +223,7 @@ internal static class IdentitySetup
         {
             OnTicketReceived = context =>
             {
-                // The cookie holds what this service uses and nothing else the provider said.
-                var user = context.Principal!;
-                string[] used = ["sub", "name", "preferred_username"];
-                context.Principal = new(new ClaimsIdentity(
-                    [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
-                    Provider, "name", null));
+                context.Principal = Used(context.Principal!, settings, permissions);
                 return Task.CompletedTask;
             },
             OnRemoteFailure = context =>
@@ -220,5 +237,14 @@ internal static class IdentitySetup
         };
     }
 
-    private static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
+    /// <summary>A session holds what this service uses and nothing else the provider said.</summary>
+    internal static ClaimsPrincipal Used(ClaimsPrincipal user, AuthSettings settings, Permissions permissions)
+    {
+        string[] used = ["sub", "name", "preferred_username"];
+        return new(new ClaimsIdentity(
+            [.. user.Claims.Where(c => used.Contains(c.Type)), .. permissions.Granted(user).Select(value => new Claim(settings.PermissionClaim, value))],
+            Provider, "name", null));
+    }
+
+    internal static ProblemException ProviderUnavailable() => ProblemException.Unavailable("The identity provider is not available.");
 }

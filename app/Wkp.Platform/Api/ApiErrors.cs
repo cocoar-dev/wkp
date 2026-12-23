@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Diagnostics;
@@ -18,9 +19,9 @@ internal sealed partial class ApiErrors(IProblemDetailsService problems, ILogger
 
         var problem = Translate(exception, log);
         http.Response.StatusCode = problem.Status;
-        if (problem.Status == StatusCodes.Status503ServiceUnavailable)
+        if ((problem.RetryAfter ?? (problem.Status == StatusCodes.Status503ServiceUnavailable ? 2 : null)) is { } seconds)
         {
-            http.Response.Headers.RetryAfter = "2";
+            http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
         }
 
         return await problems.TryWriteAsync(new()

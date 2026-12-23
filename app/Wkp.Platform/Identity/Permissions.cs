@@ -56,7 +56,11 @@ public sealed class Permissions(AuthSettings settings)
 internal static class UserExtensions
 {
     /// <summary>The name that goes into the history of the data.</summary>
-    public static string Actor(this ClaimsPrincipal user) =>
-        new[] { "name", "preferred_username", "sub", "client_id" }.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
-            ?? throw new InvalidOperationException("The token names no user.");
+    public static string Actor(this ClaimsPrincipal user) => First(user, "name", "preferred_username", "sub", "client_id");
+
+    /// <summary>What stays the same when the name changes.</summary>
+    public static string Identifier(this ClaimsPrincipal user) => First(user, "sub", "client_id");
+
+    private static string First(ClaimsPrincipal user, params string[] claims) =>
+        claims.Select(user.FindFirstValue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? throw new InvalidOperationException("The token names no user.");
 }
