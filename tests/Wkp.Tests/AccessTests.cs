@@ -16,7 +16,7 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
 {
     private IEnumerable<(string Method, string Path, RouteEndpoint Endpoint)> Endpoints() =>
         from endpoint in Platform.Service<IEnumerable<EndpointDataSource>>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{documentName}", "v1").Replace("{id:long}", "1")
+        let path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{documentName}", "v1").Replace("{id:long}", "1").Replace("{id:guid}", Guid.Empty.ToString())
         where path.StartsWith("/api/", StringComparison.Ordinal) && !path.Contains("**")
         from method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods
         select (method, path, endpoint);
@@ -154,11 +154,23 @@ public sealed class AccessTests(Platform platform) : PlatformTests(platform)
     public async Task Every_answer_carries_the_security_headers()
     {
         var headers = (await Reader.GetAsync("/api/v1/me")).Headers;
-        Assert.StartsWith("default-src 'none';", headers.GetValues("Content-Security-Policy").Single());
+        var policy = headers.GetValues("Content-Security-Policy").Single();
+        Assert.StartsWith("default-src 'self'; script-src 'self';", policy);
+        Assert.Contains("connect-src 'self' https://tiles.openfreemap.org;", policy);
+        Assert.Contains("frame-ancestors 'none'", policy);
         Assert.Equal("nosniff", headers.GetValues("X-Content-Type-Options").Single());
         Assert.True(headers.CacheControl!.NoStore);
         // The exception handler starts the answer anew.
         Assert.True((await Reader.GetAsync("/api/v1/nothing")).Headers.Contains("Content-Security-Policy"));
+    }
+
+    [Fact]
+    public async Task What_belongs_to_the_service_never_answers_with_the_page()
+    {
+        foreach (var path in new[] { "/api/nothing", "/auth/nothing", "/health/nothing", "/mcp/nothing", "/.well-known/nothing" })
+        {
+            await Fails(await Reader.GetAsync(path), HttpStatusCode.NotFound, "not_found");
+        }
     }
 
     [Theory]

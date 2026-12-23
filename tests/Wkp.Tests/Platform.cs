@@ -296,7 +296,7 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
     internal async Task<long> Publish(string source, params IReadOnlyList<Row> series)
     {
         var id = await Service<DeliverySealer>().Seal(await Fill(source, series), "test", default);
-        await Service<DeliveryPublisher>().Publish(id, "test", force: false, default);
+        await Service<DeliveryPublisher>().Publish(id, "test", force: false, null, default);
         return id;
     }
 

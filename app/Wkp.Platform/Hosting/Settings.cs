@@ -7,6 +7,7 @@ using Cocoar.Configuration.Providers;
 using Cocoar.Configuration.Rules;
 using Wkp.Platform.Api;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Places;
 using Serilog.Events;
 
 namespace Wkp.Platform.Hosting;
@@ -38,6 +39,8 @@ internal static class Settings
                 .. Section<LoggingSettings>(rule, files, "Logging"),
                 .. Section<AuthSettings>(rule, files, "Auth"),
                 .. Section<LoadSettings>(rule, files, "Load"),
+                .. Section<MapSettings>(rule, files, "Map"),
+                .. Section<PlaceCatalogSettings>(rule, files, "Places"),
             ],
             // The service is built with these once.
             setup =>
@@ -46,6 +49,8 @@ internal static class Settings
                 setup.ConcreteType<LoggingSettings>().AsSingleton(),
                 setup.ConcreteType<AuthSettings>().AsSingleton(),
                 setup.ConcreteType<LoadSettings>().AsSingleton(),
+                setup.ConcreteType<MapSettings>().AsSingleton(),
+                setup.ConcreteType<PlaceCatalogSettings>().AsSingleton(),
             ]));
     }
 

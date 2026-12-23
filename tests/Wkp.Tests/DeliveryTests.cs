@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Wkp.Platform.Api;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Importing;
+using Wkp.Platform.Store;
 
 namespace Wkp.Tests;
 
@@ -84,10 +85,41 @@ public sealed class DeliveryTests(DatabaseServer server) : IAsyncLifetime
         await Refused($"deliveries/{delivery.Id}/publish", HttpStatusCode.Conflict);
         Assert.Equal(20, await Temperature());
 
-        await Send<SealedDelivery>($"deliveries/{delivery.Id}/publish", new { force = true });
+        var changes = (await _publisher.GetFromJsonAsync<DeliveryChanges>($"/api/v1/deliveries/{delivery.Id}/changes", PlatformTests.Json))!;
+        Assert.Equal([new ComparedQuantity("temperatureMax", 2, 1, 1, 1, true)], changes.Quantities);
+        var changed = Assert.Single(changes.Stations);
+        Assert.Equal(("temperatureMax", "Station a", 20, 25), (changes.Field, changed.Name, changed.Before[11], changed.After[0]));
+
+        // Whoever publishes it nevertheless has to say why, and that stays.
+        Assert.Equal(HttpStatusCode.BadRequest, (await _publisher.PostAsJsonAsync($"/api/v1/deliveries/{delivery.Id}/publish", new { force = true })).StatusCode);
+        var published = await Send<SealedDelivery>($"deliveries/{delivery.Id}/publish", new { force = true, note = "It was a hot decade" });
+        Assert.Equal("It was a hot decade", published.DecisionNote);
         Assert.Equal(25, await Temperature());
+        Assert.Equal(HttpStatusCode.Conflict, (await _publisher.GetAsync($"/api/v1/deliveries/{delivery.Id}/changes")).StatusCode);
+
+        // Everybody sees what was decided, but not by whom.
+        var decision = (await _platform.Editor.GetFromJsonAsync<SourcesAnswer>("/api/v1/sources", PlatformTests.Json))!.Decisions[0];
+        Assert.Equal((true, false, "Test Editor", "It was a hot decade"), (decision.Published, decision.ByService, decision.By, decision.Note));
+        var forReaders = (await _platform.Reader.GetFromJsonAsync<SourcesAnswer>("/api/v1/sources", PlatformTests.Json))!;
+        Assert.Equal((null, null), (forReaders.Decisions[0].By, forReaders.Decisions[0].Note));
+        var source = forReaders.Sources.Single(s => s.Source.Key == Source);
+        Assert.Equal((1, false, null), (source.Published!.Points, source.Overdue, source.Published.NextExpectedAt));
+
         // Station b has nothing any more.
         Assert.Equal(1, await _platform.Scalar<long>("select count(*) from weather.typical"));
+    }
+
+    [Fact]
+    public async Task Stations_that_did_not_change_are_there_to_compare()
+    {
+        await _platform.Publish(Source, new Row("temperature_max", 20, "a"), new Row("temperature_max", 20, "b", 49), new Row("rain_amount", 20, "b", 49));
+        var id = (await Send<SealedDelivery>(
+            $"intake/{await _platform.Fill(Source, new Row("temperature_max", 21, "a"), new Row("temperature_max", 30, "b", 49), new Row("rain_amount", 20, "b", 49))}/seal", null,
+            HttpStatusCode.Created)).Id;
+        var changes = (await _publisher.GetFromJsonAsync<DeliveryChanges>($"/api/v1/deliveries/{id}/changes", PlatformTests.Json))!;
+        Assert.Equal(("Station b", 48d), (Assert.Single(changes.Stations).Name, Assert.Single(changes.Unchanged)[0]));
+        Assert.Empty((await _publisher.GetFromJsonAsync<DeliveryChanges>($"/api/v1/deliveries/{id}/changes?field=rainAmount", PlatformTests.Json))!.Stations);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _publisher.GetAsync($"/api/v1/deliveries/{id}/changes?field=fog")).StatusCode);
     }
 
     [Fact]

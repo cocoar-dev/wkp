@@ -16,12 +16,13 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 
 ## Rules
 
-- The service runs with nothing but PostgreSQL with PostGIS. It answers from its own store: a request never asks a source.
+- The service runs with nothing but PostgreSQL with PostGIS. It answers from its own store: a request never asks a source. Only the search for a place by its name also asks a place catalog, if the settings name one.
 - `Wkp.Platform` is the only writer of the schema `weather`. An import tool never writes there: the service takes a delivery out of `intake` and checks it. A person publishes typical weather, and the service itself a forecast.
 - A new source is data and an import tool. API, tools and schema stay the same.
 - An answer reads one state of the store: one repeatable-read transaction of `WeatherReader`.
 - What is not known stays unknown. A missing value is left out and never 0, and typical weather is never a forecast.
-- An entry of a person is retracted, never changed or deleted.
+- An entry of a person goes before every import. It is retracted, never changed or deleted.
+- The names of people who maintain the data are only for those who may edit.
 - Coordinates, periods, criteria and tokens appear in no log and in no error message.
 - Tests need no network but Docker, and no clock but `TestClock`.
 - Never edit a migration that is on `main`: add another one.

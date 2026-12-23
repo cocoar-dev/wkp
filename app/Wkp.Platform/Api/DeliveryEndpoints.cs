@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.Claims;
 using Wkp.Platform.Identity;
 using Wkp.Platform.Importing;
@@ -5,7 +6,8 @@ using Wkp.Platform.Importing;
 namespace Wkp.Platform.Api;
 
 /// <param name="Force">Publishes although the findings forbid it.</param>
-public sealed record PublishDelivery(bool Force = false);
+/// <param name="Note">Why. Needed against the findings.</param>
+public sealed record PublishDelivery(bool Force = false, string? Note = null);
 
 public sealed record RejectDelivery(string? Note = null);
 
@@ -26,10 +28,13 @@ internal static class DeliveryEndpoints
 
         publish.MapGet("/deliveries", (Deliveries deliveries, CancellationToken cancellationToken) => deliveries.All(cancellationToken));
         publish.MapGet("/deliveries/{id:long}", (long id, Deliveries deliveries, CancellationToken cancellationToken) => deliveries.One(id, cancellationToken));
+        publish.MapGet("/deliveries/{id:long}/changes", (
+            long id, [Description("The name of a value, such as 'rainDayShare'. Without it the one that changed at the most stations.")] string? field,
+            DeliveryComparison comparison, CancellationToken cancellationToken) => comparison.Changes(id, field, cancellationToken));
         publish.MapPost("/deliveries/{id:long}/publish", async (
             long id, PublishDelivery request, ClaimsPrincipal user, DeliveryPublisher publisher, Deliveries deliveries, CancellationToken cancellationToken) =>
         {
-            await publisher.Publish(id, user.Actor(), request.Force, cancellationToken);
+            await publisher.Publish(id, user.Actor(), request.Force, request.Note, cancellationToken);
             return await deliveries.One(id, cancellationToken);
         });
         publish.MapPost("/deliveries/{id:long}/reject", async (

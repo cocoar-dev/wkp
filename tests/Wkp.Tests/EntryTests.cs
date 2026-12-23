@@ -63,7 +63,7 @@ public sealed class EntryTests(Platform platform) : PlatformTests(platform), IAs
         const string Mine = "where quantity = 'rain_amount' and retracted_by is null";
         await Refused(PostgresErrorCodes.RestrictViolation, $"update weather.entry set value = '2' {Mine}");
         await Refused(PostgresErrorCodes.RestrictViolation, $"delete from weather.entry {Mine}");
-        await Refused(PostgresErrorCodes.RestrictViolation, "truncate weather.entry");
+        await Refused(PostgresErrorCodes.RestrictViolation, "truncate weather.entry cascade");
 
         const string Retract = "update weather.entry set retracted_by = 'test', retracted_revision = (select max(id) from weather.revision)";
         await Refused(PostgresErrorCodes.RestrictViolation, $"{Retract}, value = '2' {Mine}");

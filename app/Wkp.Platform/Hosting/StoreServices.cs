@@ -14,7 +14,9 @@ internal static class StoreServices
         .AddSingleton<WeatherReader>()
         .AddSingleton<WeatherWriter>()
         .AddSingleton<Sources>()
+        .AddSingleton<SourceHistory>()
         .AddSingleton<Deliveries>()
+        .AddSingleton<DeliveryComparison>()
         .AddSingleton<DeliverySealer>()
         .AddSingleton<DeliveryPublisher>()
         .AddSingleton<ForecastPublisher>();

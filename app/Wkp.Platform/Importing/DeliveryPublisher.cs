@@ -5,17 +5,24 @@ using Wkp.Platform.Store;
 namespace Wkp.Platform.Importing;
 
 /// <summary>Decides about sealed deliveries. Until one is published completely, the one before stays visible.</summary>
-public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter writer, ILogger<DeliveryPublisher> log)
+public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter writer, TimeProvider clock, ILogger<DeliveryPublisher> log)
 {
     /// <summary>So many published deliveries of a source keep their rows, to see what changed.</summary>
     private const int Kept = 2;
     private const int MaxNote = 1_000;
 
     /// <param name="force">Publishes although the findings forbid it, or another delivery was published since the check.</param>
-    public Task Publish(long id, string actor, bool force, CancellationToken cancellationToken) => writer.Write(new(actor, "import", $"Delivery {id}"), async change =>
+    /// <param name="note">Why. Who publishes against the findings has to say it.</param>
+    public Task Publish(long id, string actor, bool force, string? note, CancellationToken cancellationToken) => writer.Write(new(actor, "import", $"Delivery {id}"), async change =>
     {
+        CheckNote(note);
         var connection = change.Connection;
         var delivery = await Open(connection, id, cancellationToken);
+        if (force && delivery.Status == "blocked" && string.IsNullOrWhiteSpace(note))
+        {
+            throw ProblemException.Invalid("The findings forbid to publish the delivery. Say in 'note' why it is right nevertheless.");
+        }
+
         if (!force)
         {
             if (delivery.Status == "blocked")
@@ -44,7 +51,8 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
             where d.delivery_id = $1
             """, cancellationToken, id, delivery.Source);
         await connection.Execute(
-            "update weather.delivery set status = 'published', published_revision = $2, decided_by = $3 where id = $1", cancellationToken, id, change.Revision, actor);
+            "update weather.delivery set status = 'published', published_revision = $2, decided_by = $3, decision_note = nullif($4, ''), decided_at = $5 where id = $1", cancellationToken,
+            id, change.Revision, actor, note?.Trim() ?? "", clock.GetUtcNow());
         await connection.ExecuteLong("""
             delete from weather.delivered_point where delivery_id in (
               select id from weather.delivery where source_key = $1 and published_revision is not null order by published_revision desc offset $2)
@@ -55,18 +63,23 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
 
     public async Task Reject(long id, string actor, string? note, CancellationToken cancellationToken)
     {
-        if (note?.Length > MaxNote)
-        {
-            throw ProblemException.Invalid($"'note' must have at most {MaxNote} characters.");
-        }
-
+        CheckNote(note);
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await Open(connection, id, cancellationToken);
         await connection.Execute(
-            "update weather.delivery set status = 'rejected', decided_by = $2, decision_note = nullif($3, '') where id = $1", cancellationToken, id, actor, note?.Trim() ?? "");
+            "update weather.delivery set status = 'rejected', decided_by = $2, decision_note = nullif($3, ''), decided_at = $4 where id = $1", cancellationToken,
+            id, actor, note?.Trim() ?? "", clock.GetUtcNow());
         await connection.ExecuteLong("delete from weather.delivered_point where delivery_id = $1", cancellationToken, id);
         await transaction.CommitAsync(CancellationToken.None);
+    }
+
+    private static void CheckNote(string? note)
+    {
+        if (note?.Length > MaxNote)
+        {
+            throw ProblemException.Invalid($"'note' must have at most {MaxNote} characters.");
+        }
     }
 
     /// <summary>The delivery, kept from other decisions until the end of the transaction.</summary>

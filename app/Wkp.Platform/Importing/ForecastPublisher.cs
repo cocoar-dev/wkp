@@ -77,9 +77,9 @@ public sealed class ForecastPublisher(NpgsqlDataSource database, WeatherWriter w
         var refused = findings.Any(f => f.Severity == Severity.Blocking);
         var id = (await connection.Query("""
             insert into weather.delivery (
-              intake_id, source_key, release, tool, issued_at, retrieved_at, sealed_at, sealed_by, point_count, value_count, status, findings, decided_by,
+              intake_id, source_key, release, tool, issued_at, retrieved_at, sealed_at, sealed_by, point_count, value_count, status, findings, decided_by, decided_at,
               refused, published_revision)
-            select id, source_key, release, tool, issued_at, retrieved_at, $2, $3, $4, $4, case when $6 then 'rejected' else 'published' end, $5::jsonb, $3,
+            select id, source_key, release, tool, issued_at, retrieved_at, $2, $3, $4, $4, case when $6 then 'rejected' else 'published' end, $5::jsonb, $3, $2,
               $6, case when $6 then null else $7::bigint end
             from intake.delivery where id = $1
             returning id

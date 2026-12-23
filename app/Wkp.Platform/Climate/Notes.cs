@@ -33,6 +33,10 @@ internal static class Notes
         "The last forecast is older than a day and does not count any more.",
         "Die letzte Vorhersage ist älter als einen Tag und zählt nicht mehr.");
 
+    public static Note Entered(Language language) => Say(language, "entered_values",
+        "People entered some of the values. They go before what the sources say.",
+        "Einige Werte haben Menschen eingetragen. Sie gehen den Quellen vor.");
+
     /// <param name="fields">The names in the answer.</param>
     public static Note ForecastUnknown(IEnumerable<string> fields, Language language) => Say(language, "unknown_forecast_values",
         $"Nobody forecasts here: {List(fields, Language.En)}.", $"Dafür gibt es hier keine Vorhersage: {List(fields, Language.De)}.");

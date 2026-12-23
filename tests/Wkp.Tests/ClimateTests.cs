@@ -44,7 +44,7 @@ public sealed class ClimateTests(Platform platform) : PlatformTests(platform), I
         var year = await Get<ClimateAnswer>("climate?lat=48&lon=16&elevation=210");
         Assert.Equal(Rising.Select(v => (double?)v), year.Months.Select(m => m.Values.TemperatureMax));
         Assert.Equal(["rainDayShare", "sunshineHours", "temperatureMax"], year.Origins.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(new Origin(OriginKind.Measured, "dwd-climat", "Station valley", 0, 200, -10, Platform.Recent.From, Platform.Recent.Until, 10, true), year.Origins["temperatureMax"]);
+        Assert.Equal(new Origin(OriginKind.Measured, "dwd-climat", "Station valley", "valley", 48, 16, 0, 200, -10, Platform.Recent.From, Platform.Recent.Until, 10, true), year.Origins["temperatureMax"]);
         // Recent years further away are better than old ones beside.
         Assert.Equal(("Station new", 8d), (year.Origins["sunshineHours"].Station, year.Months[0].Values.SunshineHours));
         Assert.InRange(year.Origins["sunshineHours"].DistanceKm, 33, 34);

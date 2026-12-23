@@ -1,3 +1,4 @@
+using Wkp.Platform.Editing;
 using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Climate;
@@ -11,11 +12,13 @@ public sealed record ReferenceYears(int FromYear, int UntilYear, int Years, bool
 /// <param name="Elevation">In metres. Missing when the source does not know it.</param>
 /// <param name="DistanceKm">From the center of the search, if it has one.</param>
 /// <param name="Source">The key of the source.</param>
-/// <param name="Years">By the name of the value.</param>
+/// <param name="StationId">The identifier of the station at the source.</param>
+/// <param name="Years">By the name of the value, for the values of the source.</param>
+/// <param name="Entries">The values that people entered.</param>
 /// <param name="Nearby">How many more stations around it fit as well. They have no result of their own.</param>
 public sealed record ClimateResult(
-    string Station, double Lat, double Lon, double? Elevation, double? DistanceKm, TypicalValues Values, string Source, IReadOnlyDictionary<string, ReferenceYears> Years,
-    int Nearby);
+    string Station, double Lat, double Lon, double? Elevation, double? DistanceKm, TypicalValues Values, string Source, string StationId,
+    IReadOnlyDictionary<string, ReferenceYears> Years, IReadOnlyList<EnteredValue> Entries, int Nearby);
 
 /// <param name="Stations">How many stations fit, together with those that are only counted as nearby.</param>
 /// <param name="Unknown">How many stations could fit, but lack a value of the search.</param>
@@ -36,10 +39,12 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
         var recentFrom = clock.GetUtcNow().Year - TypicalWeather.RecentYears;
         return await weather.Read(async snapshot =>
         {
-            var allowed = (await Stations(snapshot, criteria, recentFrom)).FindAll(s => criteria.Allow(s.Value, s.Lat));
+            var entered = (await Editing.Entries.AtStations(snapshot, criteria.Month)).ToLookup(e => e.Station, e => e.Entry);
+            var allowed = (await Stations(snapshot, criteria, recentFrom, entered)).FindAll(s => criteria.Allow(s.Value, s.Lat));
             var fitting = allowed.FindAll(s => criteria.Needed.All(q => s.Value(q) is not null));
             var (results, more) = Together(Sorted(fitting, criteria), criteria.Limit);
-            var years = await Years(snapshot, [.. results.Select(r => r.Station.Id)], recentFrom);
+            var years = (await Years(snapshot, [.. results.Select(r => r.Station.Id)], recentFrom))
+                .FindAll(y => !entered[y.Point].Any(e => e.Quantity == y.Quantity.Key));
             var unknown = allowed.Count - fitting.Count;
             var older = Quantity.All.Where(q => years.Any(y => y.Quantity == q && !y.Years.Recent)).ToList();
             return new ClimateSearchAnswer(
@@ -48,7 +53,8 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
                     .. results.Select(r => new ClimateResult(
                         r.Station.Name, Math.Round(r.Station.Lat, 4), Math.Round(r.Station.Lon, 4), r.Station.Elevation is { } height ? Math.Round(height) : null,
                         r.Station.Metres is { } metres ? Math.Round(metres / 1000, 1) : null, criteria.Values(r.Station.Value, r.Station.Lat, language), r.Station.Source,
-                        years.Where(y => y.Point == r.Station.Id).ToDictionary(y => y.Quantity.Field, y => y.Years), r.Nearby)),
+                        r.Station.ExternalId, years.Where(y => y.Point == r.Station.Id).ToDictionary(y => y.Quantity.Field, y => y.Years),
+                        [.. Quantity.All.SelectMany(q => entered[r.Station.Id].Where(e => e.Quantity == q.Key).Take(1).Select(e => e.As(q.Field)))], r.Nearby)),
                 ],
                 fitting.Count, unknown,
                 [
@@ -56,14 +62,15 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
                     .. results.Count == 0 ? [] : (Note[])[Notes.StationsOnly(language)],
                     .. more ? [Notes.MoreResults(language)] : (Note[])[],
                     .. unknown == 0 ? [] : (Note[])[Notes.StationsUnknown(unknown, criteria.Needed.Where(q => allowed.Any(s => s.Value(q) is null)), language)],
+                    .. results.Any(r => entered[r.Station.Id].Any()) ? [Notes.Entered(language)] : (Note[])[],
                     .. older.Count == 0 ? [] : (Note[])[Notes.OlderYears(older, language)],
                 ],
-                await sources.Named(snapshot, results.Select(r => r.Station.Source)));
+                await sources.Named(snapshot, results.Where(r => years.Exists(y => y.Point == r.Station.Id)).Select(r => r.Station.Source)));
         }, cancellationToken);
     }
 
     /// <summary>All stations in the area with their values of the month.</summary>
-    private static Task<List<Station>> Stations(WeatherSnapshot snapshot, ClimateCriteria criteria, int recentFrom)
+    private static Task<List<Station>> Stations(WeatherSnapshot snapshot, ClimateCriteria criteria, int recentFrom, ILookup<long, Entry> entered)
     {
         var values = string.Join(", ", Quantity.All.Select(q => $"max(t.months[$1]) filter (where t.quantity = '{q.Key}')"));
         var (area, distance, position) = criteria switch
@@ -75,15 +82,20 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
             _ => ("true", "null::float8", []),
         };
         return snapshot.Connection.Query($"""
-            select p.id, p.source_key, coalesce(p.name, p.external_id), st_y(p.position::geometry), {Lon}, p.elevation, {distance}, {values}
-            from weather.point p join weather.typical t on t.point_id = p.id
-            where p.kind = 'station' and {area} and {Enough}
+            select p.id, p.source_key, coalesce(p.name, p.external_id), st_y(p.position::geometry), {Lon}, p.elevation, {distance}, {values}, p.external_id
+            from weather.point p left join weather.typical t on t.point_id = p.id and {Enough}
+            where p.kind = 'station' and {area} and (t.point_id is not null or p.id = any (${5 + position.Length}))
             group by p.id
             """,
             row => new Station(
                 row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetDouble(3), row.GetDouble(4), row.Optional<float?>(5), row.Optional<double?>(6),
-                [.. Quantity.All.Select((quantity, i) => row.Optional<float?>(7 + i) is { } value ? quantity.Round(value) : (double?)null)]),
-            snapshot.CancellationToken, [criteria.Month, recentFrom, TypicalWeather.MinYears, TypicalWeather.MinRecentYears, .. position]);
+                [
+                    .. Quantity.All.Select((quantity, i) =>
+                        (entered[row.GetInt64(0)].FirstOrDefault(e => e.Quantity == quantity.Key)?.Number ?? row.Optional<float?>(7 + i)) is { } value
+                            ? quantity.Round(value) : (double?)null),
+                ], row.GetString(7 + Quantity.All.Count)),
+            snapshot.CancellationToken,
+            [criteria.Month, recentFrom, TypicalWeather.MinYears, TypicalWeather.MinRecentYears, .. position, entered.Select(e => e.Key).ToArray()]);
     }
 
     private const string Center = "st_setsrid(st_makepoint($5, $6), 4326)::geography";
@@ -151,7 +163,7 @@ public sealed class ClimateSearch(WeatherReader weather, Sources sources, TimePr
     }
 
     /// <param name="Values">Rounded, in the order of <see cref="Quantity.All"/>.</param>
-    private sealed record Station(long Id, string Source, string Name, double Lat, double Lon, float? Elevation, double? Metres, double?[] Values)
+    private sealed record Station(long Id, string Source, string Name, double Lat, double Lon, float? Elevation, double? Metres, double?[] Values, string ExternalId)
     {
         public int Known { get; } = Values.Count(v => v is not null);
 

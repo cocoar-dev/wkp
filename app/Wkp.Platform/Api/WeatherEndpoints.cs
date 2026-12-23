@@ -5,13 +5,22 @@ using Wkp.Platform.Climate;
 using Wkp.Platform.Forecasts;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
+using Wkp.Platform.Places;
 using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Api;
 
 /// <param name="SignIn"><c>oidc</c>, or <c>development</c> where everybody at this computer is signed in.</param>
+/// <param name="Map">Where the user interface gets its map from.</param>
 /// <param name="AgentAddress">Where agents connect to, if the settings name it.</param>
-public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, string? AgentAddress);
+public sealed record MeAnswer(string Name, IReadOnlyList<string> Permissions, string SignIn, MapSettings Map, string? AgentAddress);
+
+/// <summary>The section <c>Map</c> of the configuration: where the browser gets the map from.</summary>
+/// <param name="TilesUrl">A TileJSON with vector tiles in the schema of OpenMapTiles. It names its attribution, and its tiles are on the same host.</param>
+/// <param name="GlyphsUrl">The letters of its names, with <c>{fontstack}</c> and <c>{range}</c>. Needs Noto Sans in regular and bold.</param>
+public sealed record MapSettings(
+    string TilesUrl = "https://tiles.openfreemap.org/planet",
+    string GlyphsUrl = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf");
 
 /// <summary>What the answers of the service refer to.</summary>
 public sealed record ReferenceAnswer(IReadOnlyList<SourceInfo> Sources, TraitSteps Traits);
@@ -25,13 +34,18 @@ internal static class WeatherEndpoints
     public static void MapWeather(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/v1");
-        api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth) =>
-            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", auth.Agents.Address))
+        api.MapGet("/me", (ClaimsPrincipal user, Permissions permissions, AuthSettings auth, MapSettings map) =>
+            new MeAnswer(user.Actor(), permissions.Of(user), auth.HasProvider ? "oidc" : "development", map, auth.Agents.Address))
             .RequireAuthorization();
 
         var read = api.MapGroup("").RequireAuthorization(Permissions.Read).LimitQuestions();
         read.MapGet("/reference", async (Sources sources, CancellationToken cancellationToken) =>
             new ReferenceAnswer([.. (await sources.Read(cancellationToken)).Select(s => s.Source)], Traits.Steps));
+
+        read.MapGet("/sources", (ClaimsPrincipal user, Permissions permissions, SourceHistory history, CancellationToken cancellationToken) =>
+            history.Read(permissions.Has(user, Permissions.Edit), cancellationToken));
+        read.MapGet("/places", ([Description("A part of the name.")] string q, PlaceFinder places, CancellationToken cancellationToken) =>
+            places.Find(q, cancellationToken)).AddEndpointFilter(PlainQuery);
 
         read.MapGet("/weather", (
             double lat, double lon, [Description(Elevation)] double? elevation,
@@ -94,7 +108,7 @@ internal static class WeatherEndpoints
     /// A misspelled name would silently ask another question. And a comma would count as a separator of thousands: <c>4,8</c> would
     /// silently become 48, a place far away.
     /// </summary>
-    private static ValueTask<object?> PlainQuery(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static ValueTask<object?> PlainQuery(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var known = context.HttpContext.GetEndpoint()!.Metadata.GetRequiredMetadata<MethodInfo>().GetParameters()
             .Where(p => p.ParameterType != typeof(CancellationToken) && (p.ParameterType.IsValueType || p.ParameterType == typeof(string)))

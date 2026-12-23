@@ -11,12 +11,6 @@ namespace Wkp.Platform.Importing;
 /// </summary>
 public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock)
 {
-    /// <summary>A delivery with fewer values than this share of the published ones probably lacks something.</summary>
-    private const double MinShareOfPublished = 0.8;
-
-    /// <summary>When more than this share of the values changed remarkably, probably the source or the tool changed.</summary>
-    private const double MaxShareChanged = 0.05;
-
     /// <returns>The identifier of the sealed delivery.</returns>
     public async Task<long> Seal(long intake, string actor, CancellationToken cancellationToken)
     {
@@ -127,32 +121,22 @@ public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock
 
     private static async Task<List<Finding>> Compare(NpgsqlConnection connection, long id, string source, CancellationToken cancellationToken)
     {
-        var quantities = await connection.QueryLong("""
-            with published as (
-              select p.external_id, t.quantity, t.months from weather.typical t join weather.point p on p.id = t.point_id where p.source_key = $2),
-            delivered as (select external_id, quantity, months from weather.delivered_typical where delivery_id = $1)
-            select q.key, count(p.external_id)::int, count(d.external_id)::int, count(*) filter (where p.external_id is not null and d.external_id is not null)::int,
-              count(*) filter (where (select avg(abs(p.months[m] - d.months[m])) from generate_series(1, 12) m) > q.deviation)::int
-            from published p full join delivered d using (external_id, quantity)
-            join unnest($3::text[], $4::real[]) q (key, deviation) on q.key = quantity
-            group by q.key order by q.key
-            """, row => (Quantity: row.GetString(0), Published: row.GetInt32(1), Delivered: row.GetInt32(2), Both: row.GetInt32(3), Changed: row.GetInt32(4)),
-            cancellationToken, id, source, Quantity.All.Select(q => q.Key).ToArray(), Quantity.All.Select(q => q.Deviation).ToArray());
+        var quantities = await DeliveryComparison.Compare(connection, id, source, cancellationToken);
         List<Finding> findings = [];
         foreach (var q in quantities)
         {
             if (q.Delivered < q.Published)
             {
                 findings.Add(new(
-                    "fewer_values", q.Delivered < MinShareOfPublished * q.Published ? Severity.Blocking : Severity.Info, q.Published - q.Delivered,
-                    $"{q.Quantity}: {q.Delivered} instead of {q.Published}."));
+                    "fewer_values", q.Delivered < DeliveryComparison.MinShareOfPublished * q.Published ? Severity.Blocking : Severity.Info, q.Published - q.Delivered,
+                    $"{q.Field}: {q.Delivered} instead of {q.Published}."));
             }
 
             if (q.Changed > 0)
             {
                 findings.Add(new(
-                    "changed_values", q.Changed > MaxShareChanged * q.Both ? Severity.Blocking : Severity.Info, q.Changed,
-                    $"{q.Quantity}: {q.Changed} of {q.Both} are far from what is published."));
+                    "changed_values", q.Changed > DeliveryComparison.MaxShareChanged * q.Both ? Severity.Blocking : Severity.Info, q.Changed,
+                    $"{q.Field}: {q.Changed} of {q.Both} are far from what is published."));
             }
         }
 

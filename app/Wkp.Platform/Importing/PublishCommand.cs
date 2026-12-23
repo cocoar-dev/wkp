@@ -10,12 +10,12 @@ internal static class PublishCommand
     private const string Actor = "command line";
 
     private const string Usage = """
-        Usage: dotnet Wkp.Platform.dll publish --source <key> [--force]
+        Usage: dotnet Wkp.Platform.dll publish --source <key> [--force <reason>]
 
         Seals the latest complete delivery of the source and publishes it. Without a new delivery it takes the latest
         one that is neither published nor rejected.
 
-          --force  Publish although the findings forbid it
+          --force  Publish although the findings forbid it. The reason is kept with the delivery.
 
         ConnectionStrings__Weather holds the connection string of PostgreSQL.
         """;
@@ -23,7 +23,7 @@ internal static class PublishCommand
     /// <returns>0 when the delivery is published, 1 when not, 2 when the arguments are wrong.</returns>
     public static async Task<int> Run(string[] args, TextWriter output)
     {
-        if (args is not (["--source", _] or ["--source", _, "--force"]))
+        if (args is not (["--source", _] or ["--source", _, "--force", _]))
         {
             await output.WriteLineAsync(Usage);
             return 2;
@@ -43,7 +43,7 @@ internal static class PublishCommand
             using var host = builder.Build();
             await Migrator.Migrate(
                 host.Services.GetRequiredService<NpgsqlDataSource>(), host.Services.GetRequiredService<IReadOnlyList<Migration>>(), stop.Token);
-            await Publish(host.Services, args[1], force: args.Length == 3, output, stop.Token);
+            await Publish(host.Services, args[1], args.ElementAtOrDefault(3), output, stop.Token);
             return 0;
         }
         catch (Exception exception) when (exception is ProblemException or MigrationException or InvalidOperationException)
@@ -63,7 +63,7 @@ internal static class PublishCommand
         return 1;
     }
 
-    private static async Task Publish(IServiceProvider services, string source, bool force, TextWriter output, CancellationToken cancellationToken)
+    private static async Task Publish(IServiceProvider services, string source, string? reason, TextWriter output, CancellationToken cancellationToken)
     {
         var deliveries = services.GetRequiredService<Deliveries>();
         var delivered = (await deliveries.Intake(cancellationToken)).FirstOrDefault(i => i.Complete && i.Source == source);
@@ -78,7 +78,7 @@ internal static class PublishCommand
             await output.WriteLineAsync($"  {finding.Severity} {finding.Code} {finding.Count} {finding.Detail}");
         }
 
-        await services.GetRequiredService<DeliveryPublisher>().Publish(id, Actor, force, cancellationToken);
+        await services.GetRequiredService<DeliveryPublisher>().Publish(id, Actor, force: reason is not null, reason, cancellationToken);
         await output.WriteLineAsync("Published.");
     }
 }
