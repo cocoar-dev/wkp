@@ -1,0 +1,17 @@
+# Nothing enters the build context unless it is listed here.
+*
+
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!app/Wkp.Platform/
+!database/
+
+**/bin/
+**/obj/
+**/*.user
+**/*.local.json
+**/.env
+**/.env.*
+**/.DS_Store

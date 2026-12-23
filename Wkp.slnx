@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/app/">
+    <Project Path="app/Wkp.Platform/Wkp.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Wkp.Tests/Wkp.Tests.csproj" />
+  </Folder>
+</Solution>

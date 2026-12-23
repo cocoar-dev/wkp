@@ -1,0 +1,97 @@
+name: Release
+
+# A tag v<version> releases that version, such as v0.1.0 or v0.1.0-alpha.1. Nothing in the repository stores it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z]+(\.[0-9a-z]+)*)?$ ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v<version>, such as v0.1.0 or v0.1.0-alpha.1."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  checks:
+    name: Checks
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Image and release
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # the release
+      packages: write # the image
+      pull-requests: read # the release notes
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: global.json
+
+      - name: Build and test the image
+        run: |
+          docker build --platform linux/amd64 --build-arg "VERSION=$VERSION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -f app/docker/Dockerfile -t wkp:release .
+          IMAGE=wkp:release ./check image
+
+      # The very image that was tested, not a second build of it.
+      - name: Push the image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          channel=latest
+          if [[ "$VERSION" == *-* ]]; then channel=staging; fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$VERSION" "$channel"; do
+            docker tag wkp:release "$image:$tag"
+            docker push "$image:$tag"
+          done
+
+      # Last, so that a release exists only once its image does.
+      - name: Create the release
+        run: |
+          dotnet tool install --global dotnet-releaser --version 0.25.5
+          # A fork releases to itself.
+          sed -e "s|^user = .*|user = \"$GITHUB_REPOSITORY_OWNER\"|" -e "s|^repo = .*|repo = \"${GITHUB_REPOSITORY#*/}\"|" \
+            dotnet-releaser.toml > "$RUNNER_TEMP/dotnet-releaser.toml"
+          "$HOME/.dotnet/tools/dotnet-releaser" changelog --github-token "$GH_TOKEN" "$RUNNER_TEMP/dotnet-releaser.toml" "$VERSION" --update \
+            | tee "$RUNNER_TEMP/notes.log"
+          # It reports some errors without failing.
+          if grep -q ' ERR ' "$RUNNER_TEMP/notes.log"; then
+            echo "::error::dotnet-releaser could not write the release notes."
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "WKP $VERSION" --prerelease="$prerelease"

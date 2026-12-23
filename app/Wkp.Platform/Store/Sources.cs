@@ -1,0 +1,50 @@
+namespace Wkp.Platform.Store;
+
+public enum SourceKind
+{
+    /// <summary>Values of single days ahead.</summary>
+    Forecast,
+
+    /// <summary>What is typical for a month.</summary>
+    Typical,
+}
+
+/// <summary>Where values are from, and what its license asks for.</summary>
+public sealed record SourceInfo(string Key, string Name, SourceKind Kind, string License, string LicenseUrl, string? Attribution);
+
+/// <param name="Release">The name the source gives this state of its data.</param>
+/// <param name="IssuedAt">When the source computed its forecast.</param>
+public sealed record DeliveryInfo(string Release, DateTimeOffset? IssuedAt, DateTimeOffset RetrievedAt);
+
+/// <param name="Delivery">The one that is published. Null when there is none yet.</param>
+/// <param name="Overdue">Whether a newer delivery should have come.</param>
+public sealed record SourceState(SourceInfo Source, DeliveryInfo? Delivery, bool Overdue);
+
+/// <summary>The sources of the store and how old their data are.</summary>
+public sealed class Sources(WeatherReader weather, TimeProvider clock)
+{
+    public Task<List<SourceState>> Read(CancellationToken cancellationToken) => weather.Read(snapshot => snapshot.Connection.Query("""
+        select s.key, s.name, s.kind, s.license, s.license_url, s.attribution, s.overdue_after_hours, d.release, d.issued_at, d.retrieved_at
+        from weather.source s
+        left join lateral (
+          select release, issued_at, retrieved_at from weather.delivery
+          where source_key = s.key and published_revision is not null
+          order by published_revision desc limit 1) d on true
+        order by s.key
+        """,
+        row =>
+        {
+            var source = new SourceInfo(
+                row.GetString(0), row.GetString(1), Enum.Parse<SourceKind>(row.GetString(2), ignoreCase: true), row.GetString(3), row.GetString(4),
+                row.Optional<string>(5));
+            if (row.IsDBNull(7))
+            {
+                return new SourceState(source, null, Overdue: true);
+            }
+
+            var delivery = new DeliveryInfo(row.GetString(7), row.Optional<DateTimeOffset?>(8), row.GetFieldValue<DateTimeOffset>(9));
+            // A forecast is as old as its computation, however late it was fetched.
+            var age = clock.GetUtcNow() - (delivery.IssuedAt ?? delivery.RetrievedAt);
+            return new SourceState(source, delivery, age > TimeSpan.FromHours(row.GetInt32(6)));
+        }, snapshot.CancellationToken), cancellationToken);
+}

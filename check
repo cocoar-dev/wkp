@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# All checks, the same on a developer machine and in CI:
+#   ./check                 everything
+#   ./check scripts dotnet  only the named parts: scripts, dotnet, image
+set -euo pipefail
+cd "$(dirname "$0")"
+
+dotnet_() {
+  dotnet build Wkp.slnx -c Release
+  dotnet test --solution Wkp.slnx -c Release --no-build
+}
+
+# With IMAGE set, the image exists already and is only tested.
+image() {
+  if [[ -z "${IMAGE:-}" ]]; then
+    docker build -f app/docker/Dockerfile -t wkp:local .
+  fi
+  node tests/smoke/smoke.mjs "${IMAGE:-wkp:local}"
+}
+
+scripts() {
+  shellcheck check
+  actionlint
+}
+
+parts=("$@")
+if [[ $# -eq 0 ]]; then
+  parts=(scripts dotnet image)
+fi
+for part in "${parts[@]}"; do
+  case "$part" in
+    image | scripts) run=$part ;;
+    dotnet) run=dotnet_ ;;
+    *) echo "Unknown check: $part. There are: scripts dotnet image" >&2; exit 2 ;;
+  esac
+  echo "── $part"
+  "$run"
+done
+echo "── passed: ${parts[*]}"

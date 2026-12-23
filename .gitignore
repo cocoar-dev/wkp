@@ -1,0 +1,31 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.user
+*.log
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local.json
+AGENTS.local.md
+CLAUDE.local.md
+.claude/
+/.alta/
+
+# Data never belongs into the repository
+/data/
+*.dump
+*.csv
+*.dly
+*.grib2
+*.kmz
+*.nc
+*.tif
+
+.DS_Store
+.idea/
+.vs/
+.vscode/

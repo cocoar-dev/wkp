@@ -1,0 +1,14 @@
+namespace Wkp.Platform.Api;
+
+/// <summary>A request that cannot be fulfilled, with the status and the <c>code</c> the client gets.</summary>
+public sealed class ProblemException(int status, string code, string detail) : Exception(detail)
+{
+    public int Status { get; } = status;
+    public string Code { get; } = code;
+
+    public static ProblemException Invalid(string detail) => new(StatusCodes.Status400BadRequest, "invalid", detail);
+
+    public static ProblemException NotFound(string detail) => new(StatusCodes.Status404NotFound, "not_found", detail);
+
+    public static ProblemException Unavailable(string detail) => new(StatusCodes.Status503ServiceUnavailable, "unavailable", detail);
+}

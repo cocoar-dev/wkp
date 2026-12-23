@@ -1,0 +1,24 @@
+# Used only for the notes of a release: .github/workflows/release.yml runs `dotnet-releaser changelog`.
+# Pull requests and direct commits are grouped by the first word of their title, see AGENTS.md.
+profile = "custom"
+
+[github]
+user = "cocoar-dev"
+repo = "wkp"
+version_prefix = "v"
+
+[changelog]
+owners = ["windischb"]
+body_template = '''
+## Container image
+
+```sh
+docker pull ghcr.io/cocoar-dev/wkp:{{ version }}
+```
+
+# Changes
+
+{{ changes }}
+
+**Full Changelog**: {{ url_full_changelog_compare_changes }}
+'''
