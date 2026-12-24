@@ -19,6 +19,9 @@ COPY database/ database/
 RUN dotnet publish app/Wkp.Platform/Wkp.Platform.csproj -c Release -o /out --no-restore -p:Version=$VERSION
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
+# A release adds its version, commit and date.
+LABEL org.opencontainers.image.title="WKP" \
+      org.opencontainers.image.description="Weather data platform: forecasts and typical weather from exchangeable sources"
 WORKDIR /app
 COPY --from=platform /out ./
 COPY --from=ui /src/dist ./wwwroot/
