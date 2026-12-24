@@ -185,10 +185,10 @@ h1 { font-size: 22px; letter-spacing: -0.01em; }
 .found { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px var(--coar-spacing-l); border-block: 1px solid var(--coar-border-neutral-tertiary); background: var(--typical); }
 .found p { flex-basis: 100%; }
 .results { padding: var(--coar-spacing-s) 12px; }
-.result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 12px; border-radius: var(--coar-radius-l); }
+.result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 12px; border-radius: var(--coar-card-radius); }
 .result:hover, .on { background: var(--canvas); }
 .result .place-name { font-size: 18px; }
-.on { border-radius: var(--coar-radius-l); }
+.on { border-radius: var(--coar-card-radius); }
 .on .place-name { color: var(--coar-text-accent-primary); }
 .facts { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 0 18px; color: var(--coar-text-neutral-secondary); font-size: 15px; }
 .facts > span { display: inline-flex; align-items: center; gap: 6px; }
@@ -202,7 +202,7 @@ h1 { font-size: 22px; letter-spacing: -0.01em; }
 .none { display: grid; justify-items: start; gap: 10px; padding: var(--coar-spacing-xl) var(--coar-spacing-l); }
 .none .place-name { font-size: 20px; }
 .map { position: relative; min-width: 0; }
-.legend { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 2px 16px; max-width: calc(100% - 24px); padding: 6px 14px; border-radius: 18px; background: var(--coar-background-neutral-primary); }
+.legend { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 2px 16px; max-width: calc(100% - 24px); padding: 6px 14px; border-radius: var(--coar-card-radius); background: var(--coar-background-neutral-primary); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 50%; background: var(--chart-ink); }
 .legend .also { width: 6px; height: 6px; opacity: 0.7; }
@@ -217,6 +217,6 @@ h1 { font-size: 22px; letter-spacing: -0.01em; }
   .map { position: absolute; inset: 0; }
   /* Hidden and not removed: both keep where the user was. */
   .show-list .map, .show-map .side { visibility: hidden; }
-  .flip { position: absolute; z-index: 3; bottom: 16px; left: 50%; display: block; border-radius: var(--coar-radius-full); box-shadow: var(--coar-shadow-l); transform: translateX(-50%); }
+  .flip { position: absolute; z-index: 3; bottom: 16px; left: 50%; display: block; border-radius: var(--coar-button-radius); box-shadow: var(--coar-shadow-l); transform: translateX(-50%); }
 }
 </style>

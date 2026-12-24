@@ -236,6 +236,6 @@ watch([dark, language], () => {
 .map :deep(.here) { z-index: 1; display: flex; align-items: center; gap: 5px; pointer-events: none; }
 .map :deep(.here.over) { flex-direction: column-reverse; }
 .map :deep(.here i) { width: 18px; height: 18px; border: 5px solid var(--coar-background-accent-primary); border-radius: 50%; background: var(--chart-paper); }
-.map :deep(.here span), .map :deep(.chosen) { padding: 3px 10px 4px; border-radius: 14px; background: var(--chart-paper); color: var(--coar-text-accent-primary); font: 620 14px/1.2 var(--coar-font-family-title); white-space: nowrap; }
+.map :deep(.here span), .map :deep(.chosen) { padding: 3px 10px 4px; border-radius: var(--coar-button-radius); background: var(--chart-paper); color: var(--coar-text-accent-primary); font: 620 14px/1.2 var(--coar-font-family-title); white-space: nowrap; }
 .map :deep(.chosen) { z-index: 2; background: var(--chart-ink); color: var(--chart-paper); font-family: var(--coar-body-base-family); pointer-events: none; }
 </style>

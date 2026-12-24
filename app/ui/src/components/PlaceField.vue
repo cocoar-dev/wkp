@@ -156,8 +156,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .field { position: relative; min-width: 0; }
-.found { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: max(100%, min(420px, 90cqi)); max-height: 380px; overflow: auto; padding: 6px; border: 1px solid var(--coar-border-neutral-tertiary); border-radius: var(--coar-radius-l); background: var(--coar-background-neutral-primary); box-shadow: var(--coar-shadow-l); }
-li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-items: center; padding: 8px 10px; border-radius: var(--coar-radius-m); cursor: pointer; }
+.found { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: max(100%, min(420px, 90cqi)); max-height: 380px; overflow: auto; padding: 6px; border: 1px solid var(--coar-border-neutral-tertiary); border-radius: var(--coar-menu-radius); background: var(--coar-background-neutral-primary); box-shadow: var(--coar-shadow-l); }
+li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-items: center; padding: 8px 10px; border-radius: var(--coar-button-radius); cursor: pointer; }
 li > .muted { grid-column: 2; }
 li[aria-selected='true'] { background: var(--coar-background-neutral-tertiary); }
 .name { font-weight: 550; overflow-wrap: anywhere; }

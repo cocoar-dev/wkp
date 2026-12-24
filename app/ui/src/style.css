@@ -5,6 +5,7 @@ html {
 
   /* What the Theme Editor has no control for. */
   --coar-text-placeholder: var(--coar-text-neutral-tertiary);
+  --coar-sheet-border-radius: var(--coar-dialog-border-radius);
 
   /* Behind the surfaces of a page. */
   --canvas: light-dark(#eef2f3, #0f1829);
@@ -120,7 +121,7 @@ a {
 
 .panel {
   padding: var(--coar-spacing-l);
-  border-radius: var(--coar-radius-xl);
+  border-radius: var(--coar-card-radius);
   background: var(--coar-background-neutral-primary);
 }
 
@@ -142,7 +143,7 @@ a {
 }
 
 :is(.plain, a, summary):focus-visible {
-  border-radius: var(--coar-radius-s);
+  border-radius: var(--coar-button-radius);
   outline: var(--coar-focus-width) solid var(--coar-focus-color);
   outline-offset: 2px;
 }

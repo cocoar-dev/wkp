@@ -133,7 +133,7 @@ article { display: grid; align-content: start; justify-items: start; gap: 8px; }
 article h2 { margin-top: 6px; font-size: 25px; }
 article p { max-width: 48ch; }
 article .row { margin-top: 8px; }
-.list { margin-bottom: var(--coar-spacing-m); padding: 0 var(--coar-spacing-l); border-radius: var(--coar-radius-xl); background: var(--coar-background-neutral-primary); }
+.list { margin-bottom: var(--coar-spacing-m); padding: 0 var(--coar-spacing-l); border-radius: var(--coar-card-radius); background: var(--coar-background-neutral-primary); }
 li + li { border-top: 1px solid var(--coar-border-neutral-tertiary); }
 .sources li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 150px; align-items: start; justify-items: start; gap: 6px 24px; padding: 18px 0; }
 .sources li > div { display: grid; }

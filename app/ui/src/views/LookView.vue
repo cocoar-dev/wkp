@@ -205,7 +205,7 @@ ul { margin: 8px 0; }
 li { padding: 12px 0; }
 li + li { border-top: 1px solid var(--coar-border-neutral-tertiary); }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.map { overflow: hidden; min-height: 320px; border-radius: var(--coar-radius-l); }
+.map { overflow: hidden; min-height: 320px; border-radius: var(--coar-card-radius); }
 @container page (max-width: 900px) { .origins { grid-template-columns: minmax(0, 1fr); gap: var(--coar-spacing-m); } .map { min-height: 0; height: 260px; } }
 @container page (max-width: 720px) { .ask { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .where { grid-column: 1 / -1; } header { margin-top: var(--coar-spacing-l); } }
 </style>

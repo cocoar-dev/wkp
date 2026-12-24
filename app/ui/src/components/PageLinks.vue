@@ -30,7 +30,7 @@ const current = computed(() => (route.name === 'delivery' ? 'sources' : route.na
 
 <style scoped>
 nav { display: flex; gap: var(--coar-spacing-xs); }
-a { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: var(--coar-radius-full); color: var(--coar-text-neutral-secondary); font-size: 15px; font-weight: 500; transition: background var(--coar-duration-fast) var(--coar-ease-out); }
+a { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: var(--coar-button-radius); color: var(--coar-text-neutral-secondary); font-size: 15px; font-weight: 500; transition: background var(--coar-duration-fast) var(--coar-ease-out); }
 a:hover { background: var(--coar-background-neutral-tertiary); }
 a[aria-current] { background: var(--coar-background-neutral-tertiary); color: var(--coar-text-neutral-primary); font-weight: 600; }
 .below { padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--coar-border-neutral-tertiary); background: var(--coar-background-neutral-primary); }
