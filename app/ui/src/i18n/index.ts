@@ -1,4 +1,4 @@
-import { createCoarLocalization, useLocalization } from '@cocoar/vue-localization';
+import { createCoarLocalization, IntlLocaleDataSource, useLocalization } from '@cocoar/vue-localization';
 import { computed } from 'vue';
 import type { Condition, Field, KnownValue } from '../api/contracts';
 import { type Kind, kindOf, toShown } from '../domain/values';
@@ -14,6 +14,9 @@ type Params = Record<string, string | number>;
 
 const STORED = 'wkp.language';
 
+/** Plain English would write the month before the day, and times with AM and PM. */
+const localeOf = (language: string) => (language === 'en' ? 'en-GB' : language);
+
 function preferred(): Language {
   const stored = localStorage.getItem(STORED);
   if (stored === 'de' || stored === 'en') return stored;
@@ -24,6 +27,9 @@ export function createLocalization() {
   const language = preferred();
   document.documentElement.lang = language;
   const plugin = createCoarLocalization({ defaultLanguage: language });
+  // The components of the design system write dates themselves, such as a date field.
+  const formats = new IntlLocaleDataSource();
+  plugin.service.addLocaleDataSource({ load: (language) => formats.load(localeOf(language)) });
   plugin.service.i18nStore.setTranslations('de', de);
   plugin.service.i18nStore.setTranslations('en', en);
   return plugin;
@@ -33,7 +39,7 @@ export function createLocalization() {
 export function useText() {
   const service = useLocalization()!;
   const language = computed(() => service.language.value as Language);
-  const format = (options: Intl.DateTimeFormatOptions) => computed(() => new Intl.DateTimeFormat(language.value, options));
+  const format = (options: Intl.DateTimeFormatOptions) => computed(() => new Intl.DateTimeFormat(localeOf(language.value), options));
   // A date without a time belongs to no time zone.
   const dayFormat = format({ day: 'numeric', month: 'long', timeZone: 'UTC' });
   const weekdayFormat = format({ weekday: 'short', timeZone: 'UTC' });

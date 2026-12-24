@@ -4,7 +4,7 @@ import type * as C from '../src/api/contracts';
 import { addDays, monthsOf } from '../src/domain/days';
 import { DAILY, MONTH_FIELDS, kindOf } from '../src/domain/values';
 import * as data from './data';
-import { ME, type Station, TODAY, entries, stations } from './data';
+import { type Lang, ME, type Station, TODAY, clock, entries, sentence, stations } from './data';
 import { description, tile } from './world';
 
 // Answers the API contract from memory while the UI is developed. It is no second implementation of the rules: they are only
@@ -89,15 +89,22 @@ function info(e: Raw, people: boolean): C.EntryInfo {
 }
 const kept = new Set<string>();
 
-function year(at: Asked): C.ClimateAnswer {
+const spoken = (query: URLSearchParams): Lang => (query.get('lang') === 'de' ? 'de' : 'en');
+
+function year(at: Asked, lang: Lang): C.ClimateAnswer {
   const origins = Object.fromEntries(MONTH_FIELDS.flatMap((field) => { const s = chosen(at, field); return s ? [[field, origin(at, s)]] : []; }));
-  const months = Array.from({ length: 12 }, (_, i) => ({
-    month: i + 1,
-    values: { ...Object.fromEntries(MONTH_FIELDS.map((field) => [field, (entryFor(at, field, { month: i + 1 }) ?? imported(at, field, { month: i + 1 }))?.value])), dayLength: 12, text: 'Beispielwetter.' } as C.TypicalValues,
-  }));
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const values = Object.fromEntries(MONTH_FIELDS.map((field) => [field, (entryFor(at, field, { month: i + 1 }) ?? imported(at, field, { month: i + 1 }))?.value]));
+    return { month: i + 1, values: { ...values, dayLength: 12, text: sentence(values, lang) } as C.TypicalValues };
+  });
   const mine = MONTH_FIELDS.flatMap((field) => months.flatMap(({ month }) => entryFor(at, field, { month }) ?? []));
   return { place: place(at), months, origins, entries: mine.map((e) => entered(e, at)), notes: [], sources: data.sources.filter((s) => s.kind === 'typical') };
 }
+
+const elevationUnknown: Record<Lang, string> = {
+  en: 'Without an elevation in the question nobody checked whether the stations are at a similar height. In the mountains the values can be far off.',
+  de: 'Ohne Höhe in der Frage ist nicht geprüft, ob die Stationen ähnlich hoch liegen. Im Gebirge können die Werte weit daneben liegen.',
+};
 
 function weather(query: URLSearchParams): C.WeatherAnswer {
   const at = asked(query);
@@ -107,17 +114,19 @@ function weather(query: URLSearchParams): C.WeatherAnswer {
   const mine = days.flatMap((d) => fields.flatMap((field) => entryFor(at, field, { date: d.date }) ?? []));
   for (const day of days) for (const e of mine) if (e.date === day.date) Object.assign(day, { [e.field]: e.condition ?? e.value });
   const first = [from, addDays(TODAY, 10)].sort()[1]!;
-  const climate = year(at);
+  const lang = spoken(query);
+  const climate = year(at, lang);
   const parts = first <= until ? monthsOf(first, until).map((month) => climate.months[month - 1]!.values) : [];
   const mean = (field: C.MonthField) => {
     const values = parts.map((p) => p[field]).filter((v) => v !== undefined);
     return values.length === parts.length ? Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(field === 'rainDayShare' ? 2 : field === 'rainAmount' ? 0 : 1)) : undefined;
   };
+  const means = Object.fromEntries(MONTH_FIELDS.map((f) => [f, mean(f)]));
   return {
     place: place(at),
     forecast: days.length ? { days, origins: Object.fromEntries(fields.map((f) => [f, forecastOrigin(at)])), entries: mine.map((e) => entered(e, at)) } : undefined,
-    typical: parts.length ? { from: first, until, values: { ...Object.fromEntries(MONTH_FIELDS.map((f) => [f, mean(f)])), dayLength: 9, text: Object.keys(climate.origins).length ? 'Beispielwetter.' : undefined }, origins: climate.origins, entries: [] } : undefined,
-    notes: at.elevation === undefined ? [{ code: 'elevation_unknown', text: 'Ohne Höhe in der Frage ist nicht geprüft, ob die Stationen ähnlich hoch liegen.' }] : [],
+    typical: parts.length ? { from: first, until, values: { ...means, dayLength: 9, text: sentence(means, lang) }, origins: climate.origins, entries: [] } : undefined,
+    notes: at.elevation === undefined ? [{ code: 'elevation_unknown', text: elevationUnknown[lang] }] : [],
     sources: data.sources,
   };
 }
@@ -145,9 +154,9 @@ function enter(body: C.EnterValue): C.EntryInfo {
   const at = body.station ? (stations.find((s) => s.id === body.station!.id) ?? data.forecastPlaces.find((p) => p.id === body.station!.id)!) : (body as C.Position);
   const there = entries.find((e) => !e.retractedAt && e.field === body.field && e.month === body.month && e.date === body.date && (body.station ? e.station?.id === body.station.id : !!e.radiusKm && km(e, at) < 0.001));
   if (there?.id !== body.replaces) throw new Problem(409, 'conflict', "Somebody entered a value there already. Name it in 'replaces' to put yours in its place.");
-  if (there) Object.assign(there, { retractedAt: new Date().toISOString(), retractedBy: ME });
+  if (there) Object.assign(there, { retractedAt: clock().toISOString(), retractedBy: ME });
   const rest = { ...body, replaces: undefined };
-  const entry = { ...rest, id: `e${entries.length + 1}`, lat: at.lat, lon: at.lon, elevation: body.elevation ?? (at as Asked).elevation, known: imported(at, body.field, body), recordedAt: new Date().toISOString(), recordedBy: ME };
+  const entry = { ...rest, id: `e${entries.length + 1}`, lat: at.lat, lon: at.lon, elevation: body.elevation ?? (at as Asked).elevation, known: imported(at, body.field, body), recordedAt: clock().toISOString(), recordedBy: ME };
   entries.unshift(entry);
   return info(entry, true);
 }
@@ -172,11 +181,14 @@ function search(query: URLSearchParams): C.ClimateSearchAnswer {
   const key = (s: Station) => (sort === 'distance' ? km(center!, s) : (sort.startsWith('-') ? -1 : 1) * (data.measured(s, sort.replace('-', '') as C.MonthField, month) ?? 9999));
   return {
     month,
-    results: [...fitting].sort((a, b) => key(a) - key(b)).slice(0, Number(query.get('limit'))).map((s) => ({
-      station: s.name, stationId: s.id, source: s.source, lat: s.lat, lon: s.lon, elevation: s.elevation, distanceKm: center ? one(km(center, s)) : undefined,
-      values: { ...Object.fromEntries(MONTH_FIELDS.map((f) => [f, data.measured(s, f, month)])), dayLength: 12, text: 'Beispielwetter.' },
-      years: Object.fromEntries(MONTH_FIELDS.map((f) => [f, { ...s.years, recent: s.years.fromYear > 2000 }])), entries: [], nearby: s.id === 'S-EICH' ? 1 : 0,
-    })),
+    results: [...fitting].sort((a, b) => key(a) - key(b)).slice(0, Number(query.get('limit'))).map((s) => {
+      const values = Object.fromEntries(MONTH_FIELDS.map((f) => [f, data.measured(s, f, month)]));
+      return {
+        station: s.name, stationId: s.id, source: s.source, lat: s.lat, lon: s.lon, elevation: s.elevation, distanceKm: center ? one(km(center, s)) : undefined,
+        values: { ...values, dayLength: 12, text: sentence(values, spoken(query)) },
+        years: Object.fromEntries(MONTH_FIELDS.map((f) => [f, { ...s.years, recent: s.years.fromYear > 2000 }])), entries: [], nearby: s.id === 'S-EICH' ? 1 : 0,
+      };
+    }),
     stations: fitting.length,
     unknown: unknown.length,
     notes: [],
@@ -198,7 +210,7 @@ function decide(id: number, publish: boolean, body: { force?: boolean; note?: st
   const delivery = delivered(id);
   if (publish && delivery.status === 'blocked' && !(body.force && body.note)) throw new Problem(409, 'conflict', 'The findings speak against it.');
   Object.assign(delivery, { status: publish ? 'published' : 'rejected', decidedBy: ME, decisionNote: body.note });
-  data.decisions.unshift({ id, source: delivery.source, release: delivery.release, at: new Date().toISOString(), published: publish, byService: false, by: ME, note: body.note, findings: delivery.findings });
+  data.decisions.unshift({ id, source: delivery.source, release: delivery.release, at: clock().toISOString(), published: publish, byService: false, by: ME, note: body.note, findings: delivery.findings });
   return delivery;
 }
 function delivered(id: number): C.SealedDelivery {
@@ -260,7 +272,7 @@ const routes: [method: string, path: RegExp, needs: C.Permission | null, handler
   ['GET', /^\/reference$/, 'read', () => ({ sources: data.sources })],
   ['GET', /^\/places$/, 'read', ({ query }) => find(query.get('q')!)],
   ['GET', /^\/weather$/, 'read', ({ query }) => weather(query)],
-  ['GET', /^\/climate$/, 'read', ({ query }) => year(asked(query))],
+  ['GET', /^\/climate$/, 'read', ({ query }) => year(asked(query), spoken(query))],
   ['GET', /^\/climate\/search$/, 'read', ({ query }) => search(query)],
   ['GET', /^\/values$/, 'read', ({ query, may }) => value(query, may('edit'))],
   ['GET', /^\/entries$/, 'read', ({ query, may }): C.EntryList => {
@@ -269,7 +281,7 @@ const routes: [method: string, path: RegExp, needs: C.Permission | null, handler
     return { entries: query.get('past') === 'true' ? past : all.filter((e) => !past.includes(e)), current: all.length - past.length, past: past.length, review: all.filter((e) => e.state === 'review').length };
   }],
   ['POST', /^\/entries$/, 'edit', ({ body }) => enter(body)],
-  ['POST', /^\/entries\/([^/]+)\/retract$/, 'edit', ({ params, body }) => info(Object.assign(counting(params[0]!), { retractedAt: new Date().toISOString(), retractedBy: ME, retractionNote: (body as { note?: string }).note }), true)],
+  ['POST', /^\/entries\/([^/]+)\/retract$/, 'edit', ({ params, body }) => info(Object.assign(counting(params[0]!), { retractedAt: clock().toISOString(), retractedBy: ME, retractionNote: (body as { note?: string }).note }), true)],
   ['POST', /^\/entries\/([^/]+)\/keep$/, 'edit', ({ params }) => { kept.add(params[0]!); return info(counting(params[0]!), true); }],
   ['GET', /^\/sources$/, 'read', ({ may }): C.SourcesAnswer => ({
     sources: data.sources.map((source) => ({ source, published: data.published[source.key], overdue: false, refused: source.key === 'dwd-mosmix', licenseCheckedOn: TODAY })),
@@ -278,7 +290,7 @@ const routes: [method: string, path: RegExp, needs: C.Permission | null, handler
   ['GET', /^\/intake$/, 'publish', () => data.intake],
   ['POST', /^\/intake\/(\d+)\/seal$/, 'publish', ({ params }) => {
     const [delivery] = data.intake.splice(data.intake.findIndex((i) => i.id === Number(params[0])), 1) as [C.IntakeInfo];
-    const sealed: C.SealedDelivery = { id: 13, source: delivery.source, release: delivery.release, retrievedAt: delivery.retrievedAt, sealedAt: new Date().toISOString(), points: 31020, values: 92000, status: 'checked', findings: [] };
+    const sealed: C.SealedDelivery = { id: 13, source: delivery.source, release: delivery.release, retrievedAt: delivery.retrievedAt, sealedAt: clock().toISOString(), points: 31020, values: 92000, status: 'checked', findings: [] };
     data.deliveries.unshift(sealed);
     return sealed;
   }],

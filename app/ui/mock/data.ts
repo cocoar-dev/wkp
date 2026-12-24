@@ -3,7 +3,9 @@ import { addDays, today } from '../src/domain/days';
 
 // Everything here is made up: the places, their weather and the people.
 
-export const now = new Date();
+/** The time, or the one that the pictures of the documentation are taken at. */
+export const clock = () => (process.env.MOCK_NOW ? new Date(process.env.MOCK_NOW) : new Date());
+export const now = clock();
 export const TODAY = today('Europe/Vienna', now);
 export const LAST_YEAR = now.getFullYear() - 1;
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -67,6 +69,18 @@ export const forecastPlaces = [
   { id: '12L', name: 'LINDENAU', lat: 49.1, lon: 15.2, elevation: 260 },
 ];
 
+export type Lang = 'en' | 'de';
+const steps = {
+  temperature: [[0, 'freezing', 'frostig'], [8, 'cold', 'kalt'], [15, 'cool', 'kühl'], [22, 'mild', 'mild'], [28, 'warm', 'warm'], [34, 'hot', 'heiß'], [Infinity, 'very hot', 'sehr heiß']],
+  rain: [[0.1, 'hardly any rain', 'kaum Regen'], [0.25, 'rarely rain', 'selten Regen'], [0.4, 'occasional rain', 'gelegentlich Regen'], [0.6, 'frequent rain', 'häufig Regen'], [Infinity, 'rain on most days', 'an den meisten Tagen Regen']],
+} satisfies Record<string, [below: number, en: string, de: string][]>;
+/** The values as a short sentence. */
+export function sentence(values: { temperatureMax?: number; rainDayShare?: number }, lang: Lang): string | undefined {
+  const word = (all: [number, string, string][], value: number | undefined) => (value === undefined ? [] : [all.find(([below]) => value < below)![lang === 'de' ? 2 : 1]]);
+  const text = [...word(steps.temperature, values.temperatureMax), ...word(steps.rain, values.rainDayShare)].join(', ');
+  return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : undefined;
+}
+
 const conditions: C.Condition[] = ['cloudy', 'rain', 'rain', 'partly_cloudy', 'clear', 'clear', 'fog', 'snow', 'cloudy', 'sleet'];
 /** The next ten days. The last one lacks the gusts. */
 export const forecastDays = (elevation: number): C.ForecastDay[] =>
@@ -85,11 +99,11 @@ export const ME = 'Mira Hofer';
 const other = 'Jonas Berger';
 const valley = { place: 'Seetal', lat: 47.2, lon: 12.1, elevation: 600, radiusKm: 8 };
 export const entries: Omit<C.EntryInfo, 'state' | 'now'>[] = [
-  { id: 'e1', place: 'Eichberg', lat: 47.44, lon: 13.33, elevation: 470, station: { source: 'dwd-climat', id: '90001' }, month: 2, field: 'sunshineHours', value: 4.3, known: { value: 0.9 }, reason: 'Der Import hatte offenbar nur halbe Tage gezählt.', origin: 'Eigene Auszählung', recordedAt: daysAgo(41), recordedBy: ME },
-  { id: 'e2', ...valley, month: 7, field: 'temperatureMax', value: 23.8, reason: 'Die nächste Station liegt weit höher.', origin: 'Messreihe der Gemeinde', recordedAt: daysAgo(20), recordedBy: other },
-  { id: 'e3', ...valley, month: 7, field: 'rainDayShare', value: 0.52, reason: 'Gleiche Lücke wie bei der Temperatur.', origin: 'Messreihe der Gemeinde', recordedAt: daysAgo(20), recordedBy: other },
-  { id: 'e4', place: 'Eichberg', lat: 47.5, lon: 13.4, elevation: 500, radiusKm: 20, date: addDays(TODAY, 4), field: 'gustMax', value: 29.16667, known: { value: 5 }, reason: 'Der Wetterdienst warnt vor Sturm.', origin: 'Warnung für die Region', recordedAt: hoursAgo(2), recordedBy: ME },
-  { id: 'e5', place: 'Eichberg', lat: 47.52, lon: 13.45, elevation: 520, station: { source: 'ghcn-daily', id: 'S-EICH' }, month: 7, field: 'rainDayShare', value: 0.12, known: { value: 0.31 }, reason: 'Kam mir zu hoch vor.', origin: 'Reiseführer', recordedAt: daysAgo(64), recordedBy: other, retractedAt: daysAgo(63), retractedBy: ME, retractionNote: 'Die Station stimmt.' },
+  { id: 'e1', place: 'Eichberg', lat: 47.44, lon: 13.33, elevation: 470, station: { source: 'dwd-climat', id: '90001' }, month: 2, field: 'sunshineHours', value: 4.3, known: { value: 0.9 }, reason: 'The import seems to have counted half of each day only.', origin: 'Own count', recordedAt: daysAgo(41), recordedBy: ME },
+  { id: 'e2', ...valley, month: 7, field: 'temperatureMax', value: 23.8, reason: 'The nearest station is much higher up.', origin: 'Records of the municipality', recordedAt: daysAgo(20), recordedBy: other },
+  { id: 'e3', ...valley, month: 7, field: 'rainDayShare', value: 0.52, reason: 'The same gap as for the temperature.', origin: 'Records of the municipality', recordedAt: daysAgo(20), recordedBy: other },
+  { id: 'e4', place: 'Eichberg', lat: 47.5, lon: 13.4, elevation: 500, radiusKm: 20, date: addDays(TODAY, 4), field: 'gustMax', value: 29.16667, known: { value: 5 }, reason: 'The weather service warns of a storm.', origin: 'Warning for the region', recordedAt: hoursAgo(2), recordedBy: ME },
+  { id: 'e5', place: 'Eichberg', lat: 47.52, lon: 13.45, elevation: 520, station: { source: 'ghcn-daily', id: 'S-EICH' }, month: 7, field: 'rainDayShare', value: 0.12, known: { value: 0.31 }, reason: 'It seemed too high to me.', origin: 'Travel guide', recordedAt: daysAgo(64), recordedBy: other, retractedAt: daysAgo(63), retractedBy: ME, retractionNote: 'The station is right.' },
 ];
 
 const years = `${LAST_YEAR - 9}-${LAST_YEAR}`;
@@ -115,7 +129,7 @@ export const decisions: C.DeliveryDecision[] = [
   { id: 10, source: 'ecmwf-open-data', release: 'b', at: hoursAgo(5), published: true, byService: true, findings: [] },
   { id: 9, source: 'dwd-mosmix', release: 'a', at: hoursAgo(8), published: true, byService: true, findings: [] },
   { id: 8, source: 'ghcn-daily', release: years, at: daysAgo(30), published: true, byService: false, by: ME, findings: [] },
-  { id: 7, source: 'dwd-climat', release: years, at: daysAgo(30), published: true, byService: false, by: ME, note: 'Mit dem Vorjahr verglichen.', findings: [] },
+  { id: 7, source: 'dwd-climat', release: years, at: daysAgo(30), published: true, byService: false, by: ME, note: 'Compared with the year before.', findings: [] },
 ];
 
 /** A delivery in which some stations lost most of their days with rain. */
