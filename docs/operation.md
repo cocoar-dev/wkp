@@ -7,7 +7,7 @@ WKP is one container for `linux/amd64` with the API and the pages for the browse
 
 ## Start
 
-Each release publishes `ghcr.io/cocoar-dev/wkp:<version>`. `latest` is the newest release, `staging` the newest pre-release.
+Each release publishes `ghcr.io/cocoar-dev/wkp:<version>`. `latest` is the newest release, `staging` the newest pre-release. The image is private: you need an account of GitHub with access to it, and `docker login ghcr.io` before the first start.
 
 ```sh
 docker run -d --name wkp -p 127.0.0.1:8080:8080 --env-file wkp.env ghcr.io/cocoar-dev/wkp:<version>
