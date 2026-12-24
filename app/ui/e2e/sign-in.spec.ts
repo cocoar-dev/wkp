@@ -173,33 +173,39 @@ test('an open dialog makes way for the sign-in page', async ({ page, baseURL }) 
   await expect(page.getByText('Genauer.').first()).toBeVisible();
 });
 
+/** The page says what this person may do, so that a page that loads again is not taken for the one of somebody else. */
+const reads = (page: Page) => page.getByText('zeigt, woher er kommt.');
+const edits = (page: Page) => page.getByText('zeigt, woher er kommt, und lässt dich ihn ändern.');
+
 test('somebody else does not find what the person before had open', async ({ page, baseURL }) => {
   await as(page, 'editor', baseURL!);
-  await page.goto('/sources');
-  await expect(title(page)).toHaveText('Alle Werte haben eine Herkunft');
+  await page.goto(SEETAL);
+  await expect(edits(page)).toBeVisible();
   await as(page, 'nobody', baseURL!);
-  await page.getByRole('link', { name: 'Pflege' }).first().click();
+  await page.getByRole('button', { name: /^Höchsttemperatur/ }).first().click();
   await signInWithCode(page, 'reader@example.org');
   await page.getByRole('button', { name: 'Später' }).click();
-  await expect(page.getByRole('link', { name: 'Pflege' })).toHaveCount(0);
+  await expect(reads(page)).toBeVisible();
+  await expect(edits(page)).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0);
 });
 
 test('a tab hears who signs in in another one', async ({ page, context, baseURL }) => {
   await as(page, 'editor', baseURL!);
-  await page.goto('/sources');
-  await expect(page.getByRole('link', { name: 'Pflege' }).first()).toBeVisible();
+  await page.goto(SEETAL);
+  await expect(edits(page)).toBeVisible();
   await as(page, 'nobody', baseURL!);
   const other = await context.newPage();
   await other.goto('/');
   await signInWithCode(other, 'reader@example.org');
-  await expect(title(page)).toHaveText('Alle Werte haben eine Herkunft');
-  await expect(page.getByRole('link', { name: 'Pflege' })).toHaveCount(0);
+  await expect(reads(page)).toBeVisible();
+  await expect(edits(page)).toHaveCount(0);
 
   // The passkey was offered to the one before.
   await expect(other.getByRole('button', { name: 'Später' })).toBeVisible();
   await as(page, 'editor', baseURL!);
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Pflege' }).first()).toBeVisible();
+  await expect(edits(page)).toBeVisible();
   await expect(other.getByRole('button', { name: 'Später' })).toHaveCount(0);
   await expect(other.getByRole('button', { name: 'Einstellungen' })).toBeVisible();
 });
