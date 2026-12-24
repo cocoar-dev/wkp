@@ -19,7 +19,11 @@ playwright-report/
 AGENTS.local.md
 CLAUDE.local.md
 .claude/
-/.alta/
+/.alta/*
+!/.alta/factory/
+/.alta/factory/*
+!/.alta/factory/workflows/
+!/.alta/factory/agents/
 
 # Data never belongs into the repository
 /data/
