@@ -11,12 +11,6 @@ version_prefix = "v"
 # Their changes are listed without an @mention.
 owners = ["windischb"]
 body_template = '''
-## Container image
-
-```sh
-docker pull ghcr.io/cocoar-dev/wkp:{{ version }}
-```
-
 # Changes
 
 {{ changes }}
