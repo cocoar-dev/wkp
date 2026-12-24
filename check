@@ -20,6 +20,8 @@ ui() (
   # The cache of the browsers belongs to all projects of the computer: do not tidy it up.
   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
   pnpm e2e
+  # Thrown away: only whether all of them can still be taken.
+  PICTURES_OUT="$(mktemp -d)" pnpm pictures
 )
 
 # With IMAGE set, the image exists already and is only tested.
@@ -33,6 +35,7 @@ image() {
 scripts() {
   shellcheck check
   actionlint
+  node docs/check.mjs
 }
 
 parts=("$@")

@@ -15,5 +15,5 @@
     "noEmit": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
-  "include": ["*.config.ts", "mock", "e2e"]
+  "include": ["*.config.ts", "mock", "e2e", "pictures"]
 }
