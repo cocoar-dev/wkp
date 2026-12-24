@@ -25,7 +25,8 @@ const scale = computed(() => {
 const at = (value: number) => ((value - scale.value.low) / scale.value.room) * 100;
 const bar = ({ temperatureMax: max, temperatureMin: min }: { temperatureMax?: number; temperatureMin?: number }) =>
   max === undefined || min === undefined ? null : { bottom: `${at(min)}%`, height: `${Math.max(2, at(max) - at(min))}%` };
-const wet = computed(() => days.value.some((d) => d.rainAmount));
+/** Without rain on any day the line is left out, but not when nobody knows the amount. */
+const wet = computed(() => days.value.some((d) => d.rainAmount !== 0));
 const isKnown = computed(() => MONTH_FIELDS.some((field) => typical.value?.values[field] !== undefined));
 const mark = computed(() => new Set(props.answer.forecast?.entries.map((e) => `${e.date} ${e.field}`)));
 const byHand = (d: ForecastDay, field: DayField) => mark.value.has(`${d.date} ${field}`);
@@ -68,7 +69,7 @@ const facts = [
               <span class="line num" :class="{ faint: !d.rainProbability, hand: byHand(d, 'rainProbability') }">
                 <CoarIcon name="droplet" size="xs" /><span>{{ d.rainProbability === undefined ? '–' : amount(DAILY.rainProbability, d.rainProbability) }}</span>
               </span>
-              <span v-if="wet" class="line amount num" :class="{ hand: byHand(d, 'rainAmount') }">{{ d.rainAmount ? amount(DAILY.rainAmount, d.rainAmount) : '\u00a0' }}</span>
+              <span v-if="wet" class="line amount num" :class="{ hand: byHand(d, 'rainAmount') }">{{ d.rainAmount === undefined ? '–' : d.rainAmount ? amount(DAILY.rainAmount, d.rainAmount) : '\u00a0' }}</span>
               <span class="line num" :class="{ hand: byHand(d, 'gustMax') }">
                 <CoarIcon :name="byHand(d, 'gustMax') ? 'pencil' : 'wind'" size="xs" /><span>{{ d.gustMax === undefined ? '–' : Math.round(d.gustMax * DAILY.gustMax.factor) }}</span>
               </span>

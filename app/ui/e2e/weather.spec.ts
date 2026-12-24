@@ -55,6 +55,29 @@ test('every value says where it is from', async ({ page }) => {
   await expect(dialog(page)).not.toContainText('Mira Hofer');
 });
 
+test('an amount of rain that nobody knows is not the same as none', async ({ page }) => {
+  let rain: (number | undefined)[] = [];
+  await page.route('**/api/v1/weather?*', async (route) => {
+    const answer = await (await route.fetch()).json();
+    for (const [i, day] of answer.forecast.days.entries()) {
+      delete day.rainAmount;
+      if (rain[i] !== undefined) day.rainAmount = rain[i];
+    }
+    await route.fulfill({ json: answer });
+  });
+  const amounts = region(page, 'Vorhersage').locator('.amount');
+  rain = [0, undefined, 2.5, ...Array<number>(7).fill(0)];
+  await page.goto(EICHBERG);
+  await expect(amounts).toHaveText(['', '–', '2,5 mm', ...Array<string>(7).fill('')]);
+  rain = Array<number>(10).fill(0);
+  await page.reload();
+  await expect(region(page, 'Vorhersage').getByRole('listitem')).toHaveCount(10);
+  await expect(amounts).toHaveCount(0);
+  rain = [];
+  await page.reload();
+  await expect(amounts).toHaveText(Array<string>(10).fill('–'));
+});
+
 test('a period in the past or with an end before its start gets no answer', async ({ page }) => {
   await page.goto(`${EICHBERG}&from=2020-01-01&until=2020-01-05`);
   await expect(page.getByText('Der Zeitraum liegt in der Vergangenheit.')).toBeVisible();
