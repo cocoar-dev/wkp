@@ -32,12 +32,12 @@ The averages are from the last ten complete years. Where a station has too few o
 
 ## Where a value is from
 
-Click a value to see its station, how far away and how much higher or lower that is, and what other stations nearby measured. Below the year is the same for all values together, with a map:
+Click a value to see its station, how far away and how much higher or lower that is, and what other stations nearby measured. Below the year is the same for all values together. The map beside it has the stations of the typical weather:
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/origins-dark.webp">
-  <img src="img/origins-light.webp" alt="The list of the stations and forecast places behind the values, with distance, height and years, and a map that connects them with the place">
+  <img src="img/origins-light.webp" alt="The list of the stations and forecast places behind the values, with distance, height and years, and a map that connects the stations of the typical weather with the place">
 </picture>
 </p>
 
@@ -69,7 +69,7 @@ A result is a weather station and stands for the area around it. It is no recomm
 
 ## Language and appearance
 
-The square with your initials opens **Settings**: German or English, light or dark, and **Sign out**. On a phone, the pages are at the bottom.
+The square with your initials opens **Settings**: German or English, light, dark or as the **System** has it, and **Sign out**. On a phone, the pages are at the bottom.
 
 <p>
 <picture>
@@ -87,4 +87,4 @@ The square with your initials opens **Settings**: German or English, light or da
 </picture>
 </p>
 
-Enter your e-mail address and then the code that arrives, or use a passkey. After signing in you can set up a passkey, and need no code the next time. **Set up a passkey** in the settings does it later, in the first 15 minutes after signing in. **Sign in with a password or another way** leads to the page of the identity provider. Some installations use that page only.
+Enter your e-mail address and then the code that arrives, or use a passkey. After signing in you can set up a passkey, and need no code the next time. **Set up a passkey** in the settings does it later, in the first 15 minutes after signing in. **Sign in with a password or another way** leads to the page of the identity provider. An account with a second factor has to use that page. Some installations use that page only.
