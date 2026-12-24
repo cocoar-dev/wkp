@@ -51,7 +51,7 @@ test('every value says where it is from', async ({ page }) => {
   await expect(dialog(page).getByRole('button', { name: 'Ändern' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await cell(page, 'Regentage im Juli').click();
-  await expect(dialog(page)).toContainText('Die Station stimmt.');
+  await expect(dialog(page)).toContainText('The station is right.');
   await expect(dialog(page)).not.toContainText('Mira Hofer');
 });
 
@@ -147,7 +147,7 @@ test('a new import that disagrees is reviewed', async ({ page }) => {
 
 test('an entry is taken back from the list after a question', async ({ page }) => {
   await page.goto('/entries');
-  const entry = page.getByRole('listitem').filter({ hasText: 'Die nächste Station liegt weit höher.' });
+  const entry = page.getByRole('listitem').filter({ hasText: 'The nearest station is much higher up.' });
   await entry.getByRole('button', { name: /Zurückziehen/ }).click();
   await dialog(page).getByRole('button', { name: 'Abbrechen' }).click();
   await expect(entry).toBeVisible();
@@ -270,4 +270,8 @@ test('the language changes everything at once', async ({ page }) => {
   await page.getByText('English').click();
   await expect(page.getByRole('navigation')).toContainText('Sources');
   await expect(cell(page, '.* in July').first()).toBeVisible();
+  // The day comes before the month, in a date field as in every text.
+  await page.goto(`${EICHBERG}&from=2090-05-31&until=2090-06-02`);
+  await expect(page.getByLabel('First day')).toHaveValue('31/05/2090');
+  await expect(page.getByText('31 May to 2 June').first()).toBeVisible();
 });
