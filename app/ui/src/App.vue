@@ -54,7 +54,7 @@ watch(() => session.state, (state) => {
       </template>
       <template #end>
         <CoarPopover mode="click">
-          <CoarAvatar :name="session.me?.name" :initials="initials(session.me?.name ?? '')" size="s" clickable :aria-label="t('settings.title')" />
+          <CoarAvatar shape="square" :name="session.me?.name" :initials="initials(session.me?.name ?? '')" size="s" clickable :aria-label="t('settings.title')" />
           <template #content><SettingsPanel /></template>
         </CoarPopover>
       </template>

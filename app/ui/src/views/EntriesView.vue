@@ -123,13 +123,13 @@ async function retract(e: EntryInfo): Promise<void> {
 article { display: grid; gap: 4px; }
 article h2 { font-size: 25px; }
 article .row { margin-top: var(--coar-spacing-m); }
-dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; overflow: hidden; margin: var(--coar-spacing-m) 0; border-radius: var(--coar-radius-l); }
+dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; overflow: hidden; margin: var(--coar-spacing-m) 0; border-radius: var(--coar-card-radius); }
 dl > div { padding: 14px 18px; background: var(--canvas); }
 dt { color: var(--coar-text-neutral-secondary); font-size: 14px; }
 dd { font-size: 26px; font-weight: 600; }
 .mine { background: var(--typical); box-shadow: inset 0 3px 0 var(--coar-background-accent-primary); }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-.list { padding: 0 var(--coar-spacing-l); border-radius: var(--coar-radius-xl); background: var(--coar-background-neutral-primary); }
+.list { padding: 0 var(--coar-spacing-l); border-radius: var(--coar-card-radius); background: var(--coar-background-neutral-primary); }
 .list, .none, .loading { margin: var(--coar-spacing-m) 0; }
 .loading { display: grid; place-items: center; min-height: 200px; }
 li { display: grid; grid-template-columns: 210px 130px minmax(0, 1fr) auto; align-items: start; gap: 8px 24px; padding: 18px 0; }

@@ -107,7 +107,7 @@ const facts = [
 </template>
 
 <style scoped>
-.strip { display: grid; overflow: hidden; border-radius: var(--coar-radius-xl); background: var(--coar-background-neutral-primary); }
+.strip { display: grid; overflow: hidden; border-radius: var(--coar-card-radius); background: var(--coar-background-neutral-primary); }
 .mixed { grid-template: auto 1fr / minmax(0, var(--share)) minmax(270px, 1fr); }
 /* Both parts have one scale, so both begin at the same height. */
 .mixed > section { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-content: start; }
@@ -115,7 +115,7 @@ section { min-width: 0; padding: var(--coar-spacing-l); }
 .typical { background: var(--typical); }
 /* Positioned, so that hidden texts scroll along and do not widen the page. */
 .days { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(58px, 1fr); margin: 14px -8px 0; overflow-x: auto; }
-.day { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 8px 2px; border-radius: var(--coar-radius-l); }
+.day { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 8px 2px; border-radius: var(--coar-card-radius); }
 .day:hover { background: var(--canvas); }
 .day:focus-visible { outline-offset: -2px; }
 .values { display: grid; justify-items: center; gap: 4px; width: 100%; }
@@ -127,8 +127,8 @@ section { min-width: 0; padding: var(--coar-spacing-l); }
 .plot b { bottom: 100%; padding-bottom: 3px; font-size: 18px; font-weight: 650; }
 .plot em { top: 100%; padding-top: 2px; color: var(--coar-text-neutral-secondary); }
 .middle { position: absolute; top: 50%; left: 50%; }
-.solid { left: calc(50% - 6px); width: 12px; border-radius: 6px; background: var(--wx-warm); }
-.wash { right: 0; left: 0; border-radius: var(--coar-radius-s); background: var(--wx-warm-wash); }
+.solid { left: calc(50% - 6px); width: 12px; border-radius: var(--coar-radius-xs); background: var(--wx-warm); }
+.wash { right: 0; left: 0; border-radius: var(--coar-card-radius); background: var(--wx-warm-wash); }
 .wash-row { padding-top: 90px; }
 .line { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; white-space: nowrap; }
 .amount { min-height: 20px; margin-top: -5px; color: var(--coar-text-neutral-secondary); font-size: 13px; }

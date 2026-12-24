@@ -75,10 +75,10 @@ const label = (number: number, { field, text, hand }: Cell) => `${t('year.cell',
 .sunny { grid-template-columns: minmax(0, 1fr) minmax(62px, auto); }
 .track { position: relative; display: block; height: 10px; }
 .track i { position: absolute; top: 0; left: 0; min-width: 2px; height: 10px; }
-.warm { border-radius: 5px; background: var(--wx-warm); }
-.rain { border-radius: 0 4px 4px 0; background: var(--wx-rain); }
-.sun { border-radius: 0 4px 4px 0; background: var(--wx-sun); }
-.cell { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; margin: 0 -4px; padding: 0 4px; border-radius: var(--coar-radius-s); white-space: nowrap; }
+.warm { border-radius: var(--coar-radius-xs); background: var(--wx-warm); }
+.rain { border-radius: 0 var(--coar-radius-xs) var(--coar-radius-xs) 0; background: var(--wx-rain); }
+.sun { border-radius: 0 var(--coar-radius-xs) var(--coar-radius-xs) 0; background: var(--wx-sun); }
+.cell { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; margin: 0 -4px; padding: 0 4px; border-radius: var(--coar-button-radius); white-space: nowrap; }
 .cell:hover { background: var(--coar-background-neutral-tertiary); }
 .low { justify-content: flex-end; color: var(--coar-text-neutral-secondary); }
 .mm { color: var(--coar-text-neutral-secondary); font-size: 14px; }
