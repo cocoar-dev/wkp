@@ -1,0 +1,222 @@
+{
+  "version": 4,
+  "displayName": "Release a version",
+  "context": "This repository is WKP: a store for forecasts and typical weather, with an ASP.NET Core service for the HTTP API, the tools for assistants and the sign-in (app/Wkp.Platform), a Vue user interface (app/ui), the database schema (database/), import tools that an operator runs from the repository (tools/Wkp.Import) and the documentation (docs/). A release publishes a container image for linux/amd64 on GHCR; the import tools are not in it. LICENSE allows viewing only, so never invite anybody to use or run it. This workflow releases a version of it and is the only one that tags. The tag is the version: nothing in the repository stores it. Everything written here is published: take facts only from this repository and its pull requests, and name no internal plans, customers or other projects. Steps that change external state (tagging, pushing, updating the release notes) are workflow blocks: agents stay read-only and never tag, push, or publish. Work only inside the run's worktree.",
+  "worktree": true,
+  "maxReturns": 4,
+  "questionsOnSource": false,
+  "sources": [
+    "text"
+  ],
+  "inputs": [
+    {
+      "name": "version",
+      "label": "Version",
+      "required": true,
+      "pattern": "\\d+\\.\\d+\\.\\d+(-[0-9a-z]+(\\.[0-9a-z]+)*)?",
+      "description": "The version to release, without v: 0.1.0, or 0.1.0-alpha.1 for a pre-release."
+    }
+  ],
+  "blocks": [
+    {
+      "id": "preflight",
+      "type": "command",
+      "description": "Verifies origin/main, checks GitHub CI passed for HEAD, verifies the tag is free, and computes the release range.",
+      "timeout": "00:02:00",
+      "command": "set -e; git fetch -q origin main --tags; if git ls-remote --exit-code --tags origin \"v$INPUT_VERSION\" >/dev/null; then echo \"The tag v$INPUT_VERSION exists already.\"; exit 1; fi; test \"$(git rev-parse HEAD)\" = \"$(git rev-parse origin/main)\" || { echo 'The run did not start from origin/main as it is now: start it again.'; exit 1; }; tip=$(git rev-parse HEAD); repo=$(gh repo view --json nameWithOwner -q .nameWithOwner); ci_ok=$(gh api \"repos/$repo/actions/workflows/ci.yml/runs?head_sha=$tip&status=completed&per_page=10\" --jq '[.workflow_runs[] | select(.conclusion == \"success\")] | length'); test \"${ci_ok:-0}\" -gt 0 || { echo \"CI (ci.yml) has not passed on GitHub for $tip yet. Wait for CI or fix main before releasing.\"; exit 1; }; echo \"GitHub CI (ci.yml): passed for $tip\"; last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true); if [ -n \"$last\" ]; then echo \"Release before: $last, on $(git log -1 --format=%cs \"$last\")\"; base=$(git rev-parse \"$last^{commit}\"); echo \"Commits since $last: $(git rev-list --count \"$base..$tip\")\"; else echo \"Release before: none (initial release)\"; base=$(git rev-list --max-parents=0 HEAD | tail -n 1); echo \"Commits in initial release: $(git rev-list --count \"$tip\")\"; fi; echo \"Range (BASE TIP): $base $tip\""
+    },
+    {
+      "id": "inventory",
+      "type": "agent",
+      "use": "release-inventory",
+      "reads": [
+        "preflight"
+      ]
+    },
+    {
+      "id": "notes",
+      "type": "agent",
+      "use": "release-notes",
+      "reads": [
+        "preflight",
+        "inventory",
+        "audit",
+        "approval"
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "agent",
+      "use": "release-audit",
+      "reads": [
+        "preflight",
+        "inventory",
+        "notes",
+        "approval"
+      ]
+    },
+    {
+      "id": "approval",
+      "type": "wait",
+      "description": "Shows the audit and the tour, and waits for the decision to release.",
+      "ports": [
+        "release",
+        "rework",
+        "stop"
+      ],
+      "prompt": "Release **v{input.version}** now?\n\nThe results below are of the commit this run started from. Look closer when one of them is missing or names something open. A title listed under `titles` stands under Misc in the generated notes unless you rename its pull request on GitHub first. What `documentation` names is missing in `docs/`: choose `stop`, add it with a pull request, and start again, or release without it.",
+      "source": "summary",
+      "reads": [
+        "preflight",
+        "inventory",
+        "notes",
+        "audit"
+      ],
+      "shows": [
+        "audit.summary",
+        "audit.documentation",
+        "audit.findings",
+        "notes.titles",
+        "notes.pictures",
+        "notes.tour"
+      ],
+      "portDescriptions": {
+        "release": "Tags the checked commit as v{input.version}. GitHub then builds and tests the image, pushes it to GHCR and creates the release, and the tour goes above its notes.",
+        "rework": "Sends your note to the writer of the tour. The tour is audited again, and you decide again.",
+        "stop": "Ends the run. Nothing is tagged or published."
+      }
+    },
+    {
+      "id": "tag",
+      "type": "git",
+      "description": "Creates the local Git tag v{input.version}.",
+      "args": "tag v{input.version}"
+    },
+    {
+      "id": "push-tag",
+      "type": "git",
+      "description": "Pushes v{input.version} to origin to trigger release.yml.",
+      "args": "push origin v{input.version}"
+    },
+    {
+      "id": "release-run",
+      "type": "command",
+      "description": "Waits for GitHub Actions release.yml to publish the version.",
+      "timeout": "01:30:00",
+      "command": "id=''; for try in $(seq 30); do id=$(gh run list --workflow release.yml --branch \"v$INPUT_VERSION\" --limit 1 --json databaseId -q '.[0].databaseId'); [ -n \"$id\" ] && break; sleep 10; done; [ -n \"$id\" ] || { echo \"GitHub started no release run for v$INPUT_VERSION.\"; exit 1; }; gh run watch \"$id\" --exit-status --interval 30 > /dev/null || { echo \"The release run failed:\"; gh run view \"$id\" --json jobs -q '.jobs[] | \"\\(.name): \\(.conclusion)\"'; gh run view \"$id\" --json url -q .url; exit 1; }; gh run view \"$id\" --json url,conclusion -q '\"\\(.conclusion): \\(.url)\"'"
+    },
+    {
+      "id": "set-tour",
+      "type": "script",
+      "description": "Prepends the approved release tour above the generated GitHub release notes.",
+      "file": "set-tour.ts",
+      "ports": [
+        "set",
+        "none",
+        "fail"
+      ]
+    },
+    {
+      "id": "stopped",
+      "type": "end",
+      "outcome": "stopped"
+    },
+    {
+      "id": "failed",
+      "type": "end",
+      "outcome": "failed"
+    }
+  ],
+  "connections": [
+    {
+      "from": "start",
+      "port": "next",
+      "to": "preflight"
+    },
+    {
+      "from": "preflight",
+      "port": "pass",
+      "to": "inventory"
+    },
+    {
+      "from": "inventory",
+      "port": "ready",
+      "to": "notes"
+    },
+    {
+      "from": "inventory",
+      "port": "blocked",
+      "to": "failed"
+    },
+    {
+      "from": "notes",
+      "port": "tour",
+      "to": "audit"
+    },
+    {
+      "from": "notes",
+      "port": "patch",
+      "to": "audit"
+    },
+    {
+      "from": "audit",
+      "port": "pass",
+      "to": "approval"
+    },
+    {
+      "from": "audit",
+      "port": "rework",
+      "to": "notes"
+    },
+    {
+      "from": "audit",
+      "port": "blocked",
+      "to": "failed"
+    },
+    {
+      "from": "approval",
+      "port": "release",
+      "to": "tag"
+    },
+    {
+      "from": "approval",
+      "port": "rework",
+      "to": "notes"
+    },
+    {
+      "from": "approval",
+      "port": "stop",
+      "to": "stopped"
+    },
+    {
+      "from": "tag",
+      "port": "pass",
+      "to": "push-tag"
+    },
+    {
+      "from": "push-tag",
+      "port": "pass",
+      "to": "release-run"
+    },
+    {
+      "from": "release-run",
+      "port": "pass",
+      "to": "set-tour"
+    },
+    {
+      "from": "set-tour",
+      "port": "set",
+      "to": "end"
+    },
+    {
+      "from": "set-tour",
+      "port": "none",
+      "to": "end"
+    },
+    {
+      "from": "set-tour",
+      "port": "fail",
+      "to": "failed"
+    }
+  ]
+}

@@ -8,6 +8,7 @@ repo = "wkp"
 version_prefix = "v"
 
 [changelog]
+# Their changes are listed without an @mention.
 owners = ["windischb"]
 body_template = '''
 ## Container image
