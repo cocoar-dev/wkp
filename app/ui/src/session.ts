@@ -69,6 +69,9 @@ export const may = (permission: Permission): boolean => session.me?.permissions.
 
 export const sourceName = (key: string): string => session.sources.find((s) => s.key === key)?.name ?? key;
 
+/** Whether a source has single days that were measured. */
+export const isHistory = (key: string): boolean => session.sources.find((s) => s.key === key)?.kind === 'history';
+
 /** Leads to the page of the identity provider and back here. */
 export const providerPage = (): string => `/auth/sign-in?returnUrl=${encodeURIComponent(location.pathname + location.search)}`;
 

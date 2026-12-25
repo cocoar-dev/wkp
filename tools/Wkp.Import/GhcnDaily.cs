@@ -9,8 +9,8 @@ internal sealed class GhcnDaily(Web web, Years years)
 {
     public const string Key = "ghcn-daily";
 
-    private const string Root = "https://noaa-ghcn-pds.s3.amazonaws.com";
-    private const int Parallel = 4;
+    public const string Root = "https://noaa-ghcn-pds.s3.amazonaws.com";
+    public const int Parallel = 4;
 
     /// <summary>A month counts when so much of its days have a value.</summary>
     private const double MinShareOfDays = 0.9;

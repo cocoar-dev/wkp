@@ -27,7 +27,7 @@ public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock
             { Source: null } => throw Deliveries.Unknown(intake),
             { Complete: false } => "The delivery is not complete yet.",
             { Kind: null } => $"The store does not know the source '{delivered.Source}'.",
-            { Kind: not "typical" } => $"The source '{delivered.Source}' does not deliver typical weather.",
+            { Kind: "forecast" } => $"The service publishes the forecasts of '{delivered.Source}' itself.",
             _ => null,
         };
         if (reason is not null)
@@ -35,8 +35,9 @@ public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock
             throw ProblemException.Conflict(reason);
         }
 
+        var isHistory = delivered.Kind == "history";
         var there = (await connection.QueryLong(
-            "select (select count(*) from intake.point where delivery_id = $1)::int, (select count(*) from intake.typical where delivery_id = $1)::int",
+            $"select (select count(*) from intake.point where delivery_id = $1)::int, (select count(*) from {(isHistory ? "intake.daily" : "intake.typical")} where delivery_id = $1)::int",
             row => (Points: row.GetInt32(0), Values: row.GetInt32(1)), cancellationToken, intake))[0];
         if (there != (delivered.Points, delivered.Values))
         {
@@ -55,8 +56,9 @@ public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock
         var points = await CopyPoints(connection, intake, id, cancellationToken);
         // Without knowing how many rows are new, the database would compare each one with all others.
         await connection.ExecuteLong("analyze weather.delivered_point", cancellationToken);
-        var values = await CopyValues(connection, intake, id, cancellationToken);
-        List<Finding> findings = [.. Discarded(delivered.Points, points, delivered.Values, values), .. await Compare(connection, id, delivered.Source, cancellationToken)];
+        var values = isHistory ? await DayDeliveries.Copy(connection, intake, id, clock.GetUtcNow(), cancellationToken) : await CopyValues(connection, intake, id, cancellationToken);
+        var quantities = isHistory ? await DayDeliveries.Compare(connection, id, delivered.Source, cancellationToken) : await DeliveryComparison.Compare(connection, id, delivered.Source, cancellationToken);
+        List<Finding> findings = [.. Discarded(delivered.Points, points, delivered.Values, values), .. Compared(quantities)];
 
         await connection.Execute(
             "update weather.delivery set point_count = $2, value_count = $3, status = $4, findings = $5::jsonb where id = $1", cancellationToken,
@@ -119,9 +121,8 @@ public sealed class DeliverySealer(NpgsqlDataSource database, TimeProvider clock
         }
     }
 
-    private static async Task<List<Finding>> Compare(NpgsqlConnection connection, long id, string source, CancellationToken cancellationToken)
+    private static List<Finding> Compared(List<ComparedQuantity> quantities)
     {
-        var quantities = await DeliveryComparison.Compare(connection, id, source, cancellationToken);
         List<Finding> findings = [];
         foreach (var q in quantities)
         {

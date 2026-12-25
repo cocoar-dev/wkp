@@ -1,6 +1,6 @@
 # Look up weather
 
-**Look up** tells the weather at one place. **Search** finds the places where a month is typically as you want it. Both need the permission to read.
+**Look up** tells the weather at one place. **Last years** says what was measured there on the same days in each of the last ten years. **Search** finds the places where a month is typically as you want it. All need the permission to read.
 
 ## A place
 
@@ -48,7 +48,41 @@ Click a value to see its station, how far away and how much higher or lower that
 | **Measured** | Averages of what a weather station measured |
 | **By hand** | Somebody entered it |
 
-A station or a forecast place counts within 50 km and, if the elevation is known, within 300 m of height. When there is none, the value is unknown.
+A station or a forecast place counts within 50 km and, if the elevation is known, within 300 m of height. When there is none, the value is unknown. The same goes for the last years.
+
+## The last years
+
+Was February ever as warm as this one? Does it often rain at the end of June? **Last years** shows the same days year by year. Choose a place, and then a **Whole month** or **Single days**, at most 92 of them. They can go over the turn of the year, such as from 28 December to 6 January. **What was it like on these days in the last years?** below the forecast leads there with the days of your question.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/history-dark.webp">
+  <img src="img/history-light.webp" alt="February in Eichberg: the warmest day, the coldest night, the day with the most rain and the deepest snow of the last ten years, each with its date">
+</picture>
+</p>
+
+The values are from one weather station each, for all the years, so the years can be compared. There is nothing about the time before, so the warmest day is the one of these ten years and not the warmest ever.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/history-years-dark.webp">
+  <img src="img/history-years-light.webp" alt="A table with a row for each year: a bar from the average night to the average day, the warmest day, the rain, the rainy days and the snow, and the average of the ten years at the end">
+</picture>
+</p>
+
+- The year that is not over yet stands on top to compare. It counts neither for the average nor for the warmest day and the others above. The values of the last days come later: the page says up to when somebody measured.
+- A year without enough days has a dash instead of an average or a sum. One of ten days may be missing.
+- A rainy day has at least 1 mm. Snow counts there as the water it melts to.
+- Many stations tell of snow only while it lies. A dash for the snow means that nobody reported any.
+
+Click a year to see its single days:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/history-days-dark.webp">
+  <img src="img/history-days-light.webp" width="480" alt="The days from 20 to 31 December 2021, each with the temperatures by day and by night, the rain and the snow">
+</picture>
+</p>
 
 ## Search
 

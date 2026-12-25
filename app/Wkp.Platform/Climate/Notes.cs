@@ -19,6 +19,7 @@ internal static class Notes
         [Quantity.RainDayShare.Field] = ("the days with rain", "die Regentage"),
         [Quantity.RainAmount.Field] = ("the amount of rain", "die Regenmenge"),
         [Quantity.SunshineHours.Field] = ("the hours of sunshine", "die Sonnenstunden"),
+        [DayQuantity.SnowDepth.Field] = ("the depth of the snow", "die Schneehöhe"),
     };
 
     public static Note NoForecast(Language language) => Say(language, "typical_only",
@@ -49,8 +50,27 @@ internal static class Notes
         "The period began in the past. These days are left out.",
         "Der Zeitraum beginnt in der Vergangenheit. Diese Tage fehlen.");
 
-    public static Note Unknown(IEnumerable<Quantity> quantities, Language language) => Say(language, "unknown_values",
-        $"Not known here: {List(quantities, Language.En)}.", $"Hier nicht bekannt: {List(quantities, Language.De)}.");
+    public static Note Unknown(IEnumerable<Quantity> quantities, Language language) => Unknown(quantities.Select(q => q.Field), language);
+
+    /// <param name="fields">The names in the answer.</param>
+    public static Note Unknown(IEnumerable<string> fields, Language language) => Say(language, "unknown_values",
+        $"Not known here: {List(fields, Language.En)}.", $"Hier nicht bekannt: {List(fields, Language.De)}.");
+
+    public static Note YearsOfHistory(int first, int last, Language language) => Say(language, "years_of_history",
+        $"The answer is about {first} to {last}. What was before is not known here, so nothing is the highest or the lowest ever.",
+        $"Die Antwort gilt für {first} bis {last}. Was davor war, ist hier nicht bekannt. Nichts davon ist also ein Rekord für alle Zeiten.");
+
+    public static Note IncompleteYears(IEnumerable<int> years, Language language) => Say(language, "incomplete_years",
+        $"Days are missing in {string.Join(", ", years)}. Without enough days a year has no average and no sum, but its highest and lowest values count.",
+        $"In {string.Join(", ", years)} fehlen Tage. Ohne genug Tage hat ein Jahr keinen Mittelwert und keine Summe, seine höchsten und tiefsten Werte zählen aber.");
+
+    public static Note RunningYear(int year, DateOnly last, Language language) => Say(language, "running_year",
+        $"{year} is there to compare. It counts neither for the average nor for the extremes. The last measured day is {last:yyyy-MM-dd}.",
+        $"{year} steht zum Vergleich dabei und zählt weder zum Durchschnitt noch zu den Höchstwerten. Der letzte gemessene Tag ist der {last:dd.MM.yyyy}.");
+
+    public static Note RunningYearMissing(int year, DateOnly last, Language language) => Say(language, "running_year_missing",
+        $"There are no measured values of these days in {year} yet. The last measured day is {last:yyyy-MM-dd}.",
+        $"Für {year} gibt es an diesen Tagen noch keine gemessenen Werte. Der letzte gemessene Tag ist der {last:dd.MM.yyyy}.");
 
     public static Note OlderYears(IEnumerable<Quantity> quantities, Language language) => Say(language, "older_years",
         $"There are not enough recent years. Older ones are included for: {List(quantities, Language.En)}.",

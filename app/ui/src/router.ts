@@ -11,6 +11,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'look', component: () => import('./views/LookView.vue') },
+    { path: '/history', name: 'history', component: () => import('./views/HistoryView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
     { path: '/entries', name: 'entries', component: () => import('./views/EntriesView.vue') },
     { path: '/sources', name: 'sources', component: () => import('./views/SourcesView.vue') },

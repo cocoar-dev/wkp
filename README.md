@@ -1,6 +1,6 @@
 # WKP
 
-WKP, the Weather Knowledge Platform, stores forecasts and typical weather from several sources. It answers what the weather will be at a place for the next ten days, and what is typical there for the time beyond.
+WKP, the Weather Knowledge Platform, stores forecasts, typical weather and measured days from several sources. It answers what the weather will be at a place for the next ten days, what is typical there for the time beyond, and how the same days were in each of the last ten years.
 
 <p>
 <picture>
@@ -10,6 +10,7 @@ WKP, the Weather Knowledge Platform, stores forecasts and typical weather from s
 </p>
 
 - **Look up a place**: a forecast for each day, the typical year, and for every value the station it is from.
+- **Compare the last years**: whether February was ever as warm as this one, and what it is usually like at Christmas.
 - **Search by weather**: where a month is typically warm, dry or sunny.
 - **Correct it**: people enter values where a source is wrong or knows nothing. Their entries go before every import.
 - **Decide what counts**: the service checks new data before anybody sees them.

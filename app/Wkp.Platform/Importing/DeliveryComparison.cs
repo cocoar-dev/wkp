@@ -5,7 +5,7 @@ using Wkp.Platform.Store;
 namespace Wkp.Platform.Importing;
 
 /// <summary>How the values of one kind in a delivery compare with those that are published.</summary>
-/// <param name="Published">How many stations have it now.</param>
+/// <param name="Published">How many stations have it now. For measured days each year of a station counts, here and below.</param>
 /// <param name="Delivered">How many have it in the delivery.</param>
 /// <param name="Both">How many have it in both.</param>
 /// <param name="Changed">At how many of them it is far away from what is published.</param>
@@ -32,6 +32,9 @@ public sealed class DeliveryComparison(WeatherReader weather)
     /// <summary>When more than this share of the values changed remarkably, probably the source or the tool changed.</summary>
     internal const double MaxShareChanged = 0.05;
 
+    internal static bool Forbids(int published, int delivered, int both, int changed) =>
+        delivered < MinShareOfPublished * published || changed > MaxShareChanged * both;
+
     private const int MaxStations = 500;
     private const int MaxUnchanged = 5_000;
 
@@ -57,7 +60,7 @@ public sealed class DeliveryComparison(WeatherReader weather)
             var (published, delivered, both, changed) = (row.GetInt32(1), row.GetInt32(2), row.GetInt32(3), row.GetInt32(4));
             return new ComparedQuantity(
                 Quantity.All.First(q => q.Key == row.GetString(0)).Field, published, delivered, both, changed,
-                delivered < MinShareOfPublished * published || changed > MaxShareChanged * both);
+                Forbids(published, delivered, both, changed));
         },
         cancellationToken, id, source, Quantity.All.Select(q => q.Key).ToArray(), Quantity.All.Select(q => q.Deviation).ToArray());
 
@@ -65,8 +68,9 @@ public sealed class DeliveryComparison(WeatherReader weather)
     public Task<DeliveryChanges> Changes(long id, string? field, CancellationToken cancellationToken) => weather.Read(async snapshot =>
     {
         var (connection, end) = (snapshot.Connection, snapshot.CancellationToken);
-        var delivery = (await connection.Query("select source_key, status from weather.delivery where id = $1",
-            row => (Source: row.GetString(0), Status: row.GetString(1)), end, id)).SingleOrDefault();
+        var delivery = (await connection.Query(
+            "select d.source_key, d.status, s.kind = 'history' from weather.delivery d join weather.source s on s.key = d.source_key where d.id = $1",
+            row => (Source: row.GetString(0), Status: row.GetString(1), IsHistory: row.GetBoolean(2)), end, id)).SingleOrDefault();
         if (delivery.Source is null)
         {
             throw Deliveries.Unknown(id);
@@ -75,6 +79,12 @@ public sealed class DeliveryComparison(WeatherReader weather)
         if (delivery.Status is not ("checked" or "blocked"))
         {
             throw ProblemException.Conflict($"The delivery is {delivery.Status} already.");
+        }
+
+        if (delivery.IsHistory)
+        {
+            // Without stations: there are no months to show side by side.
+            return new(await DayDeliveries.Compare(connection, id, delivery.Source, end), null, [], []);
         }
 
         var quantities = await Compare(connection, id, delivery.Source, end);

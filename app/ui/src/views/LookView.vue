@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { CoarButton, CoarNotice, CoarSpinner, CoarTag, useDialog } from '@cocoar/vue-ui';
+import { CoarButton, CoarIcon, CoarNotice, CoarSpinner, CoarTag, useDialog } from '@cocoar/vue-ui';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, type When } from '../api/client';
 import type { Field, MonthField } from '../api/contracts';
 import DateField from '../components/DateField.vue';
-import ElevationField from '../components/ElevationField.vue';
 import { useOriginText } from '../components/origin-text';
+import PlaceFacts from '../components/PlaceFacts.vue';
 import PlaceField from '../components/PlaceField.vue';
 import { usePlaceText } from '../components/place-text';
 import StateMessage from '../components/StateMessage.vue';
@@ -32,9 +32,9 @@ const WeatherMap = defineAsyncComponent(() => import('../components/WeatherMap.v
 const route = useRoute();
 const router = useRouter();
 const dialog = useDialog();
-const { t, counted, number, day, month, language } = useText();
+const { t, counted, day, month, language } = useText();
 const { describe } = useFeedback();
-const { coordinates, title } = usePlaceText();
+const { title } = usePlaceText();
 const origins = useOriginText();
 
 // The address holds the question, so that it can be sent to somebody.
@@ -79,6 +79,8 @@ const meant = computed(() => {
   const typical = weather.data.value?.typical;
   return typical && !problem.value ? monthsOf(typical.from, typical.until) : [];
 });
+/** The same days in the last years, also when they are over. */
+const past = computed(() => (place.value && from.value && until.value && from.value <= until.value ? { name: 'history', query: { ...placeToQuery(place.value), from: from.value.slice(5), until: until.value.slice(5) } } : null));
 const years = computed(() => yearsOf(climate.data.value?.origins ?? {}));
 
 async function open(heading: string, when: When, field: Field): Promise<void> {
@@ -131,12 +133,7 @@ const unchecked = computed(() => climate.data.value?.notes.concat(weather.data.v
       <template v-else>
         <header>
           <h1>{{ title(place) }}</h1>
-          <div class="facts muted num">
-            <span v-if="place.name">{{ coordinates(place) }}</span>
-            <span>{{ place.elevation === null ? t('place.elevationUnknown') : `${number(place.elevation)} m` }}</span>
-            <ElevationField :model-value="place.elevation" @update:model-value="ask({ place: { ...place, elevation: $event } })" />
-            <span v-if="zone">{{ t('place.zone', { zone: zone.replaceAll('_', ' ') }) }}</span>
-          </div>
+          <PlaceFacts :place="place" :zone="zone" @change="ask({ place: $event })" />
         </header>
 
         <div class="notes">
@@ -149,6 +146,7 @@ const unchecked = computed(() => climate.data.value?.notes.concat(weather.data.v
           <WeatherStrip v-if="weather.data.value" :answer="weather.data.value" :today="today(zone)" @day="(d) => openDay(d.date)" @enter="openMonth(meant[0]!, 'temperatureMax')" />
           <div v-else-if="!weather.error.value" class="panel waiting"><CoarSpinner size="l" :label="t('coar.ui.button.loading')" /></div>
         </template>
+        <RouterLink v-if="past" class="past" :to="past"><CoarIcon name="history" size="s" />{{ t('look.past') }}</RouterLink>
 
         <section class="panel">
           <h2>{{ t('look.year') }}</h2>
@@ -193,10 +191,10 @@ const unchecked = computed(() => climate.data.value?.notes.concat(weather.data.v
 .ask { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--coar-spacing-m); }
 .start { margin-top: 48px; }
 header { margin: var(--coar-spacing-xl) 0 var(--coar-spacing-m); }
-.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 6px; }
 .notes { display: grid; gap: 10px; margin-bottom: var(--coar-spacing-m); }
 .notes:empty { display: none; }
 .waiting { display: grid; place-items: center; min-height: 340px; }
+.past { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 15px; }
 .panel { margin-top: var(--coar-spacing-l); }
 .lead { margin: 4px 0 12px; }
 .origins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--coar-spacing-xl); }

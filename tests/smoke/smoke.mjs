@@ -108,7 +108,7 @@ try {
   // The store has no data, and the service says so.
   const data = async () => json(await get("/health/data", reader), 200);
   assert.equal((await data()).status, "empty");
-  const known = ["dwd-climat", "dwd-mosmix", "ecmwf-open-data", "ghcn-daily"];
+  const known = ["dwd-climat", "dwd-mosmix", "ecmwf-open-data", "ghcn-daily", "ghcn-days"];
   assert.deepEqual((await json(await get("/api/v1/reference", reader), 200)).sources.map(source => source.key), known);
 
   // From the intake to an answer, with the command that an operator uses.
@@ -144,7 +144,7 @@ try {
   const answer = await ask(agent);
   assert.equal(answer.status, 200);
   const {result} = JSON.parse((await answer.text()).match(/^data: (.+)$/m)[1]);
-  assert.deepEqual(result.structuredContent.sources.map(source => source.name), ["DWD CLIMAT", "DWD MOSMIX", "ECMWF Open Data", "GHCN-Daily"]);
+  assert.deepEqual(result.structuredContent.sources.map(source => source.name), ["DWD CLIMAT", "DWD MOSMIX", "ECMWF Open Data", "GHCN-Daily", "GHCN-Daily, single days"]);
   passed("an agent finds the sign-in, and with a token the sources");
 
   // The user interface
@@ -165,7 +165,7 @@ try {
   await docker("restart", platform);
   await findOrigin();
   await ready();
-  assert.deepEqual((await data()).sources.map(source => source.release), ["example", undefined, undefined, undefined]);
+  assert.deepEqual((await data()).sources.map(source => source.release), ["example", ...Array(4).fill(undefined)]);
   passed("keeps its data over a restart");
 } catch (error) {
   console.error(`\nFAILED: ${error.stack}`);

@@ -24,6 +24,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 | `GET /weather?lat=&lon=&elevation=&from=&until=&lang=` | The weather at a place for a period of up to 62 days |
 | `POST /weather/query` | The same for 1 to 50 questions at once |
 | `GET /climate?lat=&lon=&elevation=&lang=` | What is typical at a place in each of the twelve months |
+| `GET /history?lat=&lon=&elevation=&from=&until=&days=&lang=` | [What was measured on the same days in the last years](#the-last-years) |
 | `GET /climate/search?month=&…` | [Where a month is typically as wanted](#search) |
 | `GET /values?lat=&lon=&elevation=&field=&month=` or `&date=` | One value with everything about it: what the source says, what people entered, and what stations nearby measured |
 | `GET /places?q=` | Places, stations and forecast places by a part of their name, from 2 letters on |
@@ -59,6 +60,28 @@ Several questions in one request:
 | `sunrise`, `sunset` | time | of the day | |
 | `dayLength` | hours | | from sunrise to sunset |
 | `traits`, `text` | words | | the values as keys such as `warm`, and as a short sentence |
+
+## The last years
+
+```
+/api/v1/history?lat=48.2&lon=16.4&elevation=180&from=02-01&until=02-29
+```
+
+says how each February of the last ten complete years was. `from` and `until` are a month and a day, at most 92 days. When `until` is before `from`, it is in the next year. 29 February is left out where a year has none.
+
+| Field | Content |
+|---|---|
+| `years` | One for each year, the earliest first. `year` is the one of the first day. |
+| `runningYear` | The year that is not over yet, as soon as something was measured. It is in neither `average` nor `extremes`. |
+| `temperatureMax`, `temperatureMin` | The average of the days in °C. Missing when more than one of ten days is, and with fewer than ten days when any is. |
+| `rainAmount`, `rainDays` | The sum in mm, and the days with at least 1 mm. Missing in the same cases. |
+| `snowDepth` | The deepest snow on the ground in cm. Many stations tell of snow only while it lies, so a missing value is not 0. |
+| `warmest`, `coldest`, `wettest` | The day and its value, also of a year without enough days |
+| `days` | The values of each day, with `days=true` |
+| `average`, `extremes` | Of all the `years` |
+| `origins` | The station of each value, in how many `completeYears` it measured enough days, and up to when |
+
+Nothing before `firstYear` is known: say "in the last ten years", not "ever". A station needs three complete years.
 
 ## Search
 
@@ -112,7 +135,7 @@ A result is a weather station with its own values, and no destination. Stations 
 | Address | Purpose |
 |---|---|
 | `GET /intake` | What import tools delivered and nobody has had checked yet |
-| `POST /intake/{id}/seal` | Takes it over and checks it. Only for typical weather. |
+| `POST /intake/{id}/seal` | Takes it over and checks it. Not for forecasts: the service takes them itself. |
 | `GET /deliveries`, `/deliveries/{id}` | The last 100 checked deliveries, or one, with its findings |
 | `GET /deliveries/{id}/changes?field=` | How it compares with what is published, until somebody decides |
 | `POST /deliveries/{id}/publish` | Publishes it. Against the findings it needs `"force": true` and a `note`. |
@@ -129,7 +152,7 @@ Errors are `application/problem+json` with a `code` and a `detail`:
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `invalid` | The question is wrong, `detail` says how |
-| 400 | `period_past` | The whole period is over |
+| 400 | `period_past` | The whole period is over. `/history` answers for past years. |
 | 401 | `unauthenticated` | No token, or one that is not valid |
 | 403 | `forbidden` | The permission or the header is missing |
 | 404 | `not_found` | There is no such address, entry or delivery |

@@ -40,7 +40,7 @@ public sealed class PlaceWeather(WeatherReader weather, Sources sources, TimePro
         var today = PlaceTime.Today(place.TimeZone, now);
         if (until < today)
         {
-            throw new ProblemException(StatusCodes.Status400BadRequest, "period_past", "The period is over at the place.");
+            throw new ProblemException(StatusCodes.Status400BadRequest, "period_past", "The period is over at the place. The history has what was measured on days of the last years.");
         }
 
         var first = from < today ? today : from;

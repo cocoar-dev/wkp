@@ -3,15 +3,15 @@ import { CoarButton, CoarFormField, CoarNotice, CoarSpinner, CoarTable, CoarTag,
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api/client';
-import type { ChangedStation, ComparedQuantity, DeliveryChanges, MonthField, SealedDelivery } from '../api/contracts';
+import type { ChangedStation, DeliveryChanges, HistoryField, MonthField, SealedDelivery } from '../api/contracts';
 import { useFindingText } from '../components/finding-text';
 import type { Spot } from '../components/WeatherMap.vue';
 import { readable } from '../domain/names';
-import { MONTHLY } from '../domain/values';
+import { MONTHLY, MONTH_FIELDS } from '../domain/values';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
-import { sourceName } from '../session';
+import { isHistory, sourceName } from '../session';
 import { refreshWaiting } from '../waiting';
 
 const WeatherMap = defineAsyncComponent(() => import('../components/WeatherMap.vue'));
@@ -56,7 +56,9 @@ const scale = computed(() => {
 });
 const bar = (value: number) => ({ bottom: `${((Math.min(0, value) - scale.value.low) / scale.value.room) * 100}%`, height: `${(Math.abs(value) / scale.value.room) * 100}%` });
 const barText = ({ before, after }: ChangedStation, i: number) => t('delivery.bar', { month: month(i + 1), before: say(before[i]!), after: say(after[i]!) });
-const canShow = (q: ComparedQuantity) => q.both > 0;
+/** Single days have no months to show side by side. */
+const days = computed(() => !!delivery.value && isHistory(delivery.value.source));
+const canShow = (field: MonthField | HistoryField): field is MonthField => !days.value && (MONTH_FIELDS as string[]).includes(field);
 
 const deciding = ref<'reject' | 'force' | null>(null);
 const note = ref('');
@@ -107,9 +109,9 @@ async function publish(): Promise<void> {
       <div v-else-if="!data || !delivery" class="loading"><CoarSpinner size="l" :label="t('coar.ui.button.loading')" /></div>
       <template v-else>
         <div class="lead">
-          <p>{{ t('delivery.lead', { source: sourceName(delivery.source), years: delivery.release.replace('-', '–'), time: moment(delivery.retrievedAt) }) }}</p>
+          <p>{{ t(days ? 'delivery.leadDays' : 'delivery.lead', { source: sourceName(delivery.source), years: delivery.release.replace('-', '–'), time: moment(delivery.retrievedAt) }) }}</p>
           <ul v-if="delivery.findings.length" class="findings"><li v-for="f in delivery.findings" :key="f.code + f.detail" :class="{ strong: f.severity === 'blocking' }">{{ finding(f) }}</li></ul>
-          <p class="muted">{{ t('delivery.rule') }}</p>
+          <p class="muted">{{ t(days ? 'delivery.ruleDays' : 'delivery.rule') }}</p>
         </div>
         <CoarNotice v-if="delivery.status === 'published' || delivery.status === 'rejected'" :variant="delivery.status === 'published' ? 'success' : 'info'">
           {{ t(`delivery.decided.${delivery.status}`) }} {{ delivery.decisionNote }}
@@ -117,7 +119,7 @@ async function publish(): Promise<void> {
         <CoarNotice v-else-if="isFirst" variant="info">{{ t('delivery.first') }}</CoarNotice>
 
         <template v-if="changes && !isFirst">
-          <section class="panel compare">
+          <section v-if="!days" class="panel compare">
             <div class="map">
               <WeatherMap :label="t('delivery.map')" :spots="spots" :selected="selected" embedded @select="selected = $event" />
               <p class="legend small"><span><i class="hit" />{{ t('delivery.changed') }}</span><span><i class="same" />{{ t('delivery.same') }}</span></p>
@@ -150,7 +152,7 @@ async function publish(): Promise<void> {
                 <thead><tr><th>{{ t('delivery.head.value') }}</th><th class="end">{{ t('delivery.head.before') }}</th><th class="end">{{ t('delivery.head.after') }}</th><th class="end">{{ t('delivery.head.far') }}</th><th /></tr></thead>
                 <tbody>
                   <tr v-for="q in changes.quantities" :key="q.field">
-                    <td><button v-if="canShow(q)" type="button" class="plain choose" :aria-pressed="q.field === compared" :aria-label="t('delivery.show', { value: t(`value.${q.field}`) })" @click="field = q.field">{{ t(`value.${q.field}`) }}</button><template v-else>{{ t(`value.${q.field}`) }}</template></td>
+                    <td><button v-if="q.both > 0 && canShow(q.field)" type="button" class="plain choose" :aria-pressed="q.field === compared" :aria-label="t('delivery.show', { value: t(`value.${q.field}`) })" @click="field = q.field">{{ t(`value.${q.field}`) }}</button><template v-else>{{ t(`value.${q.field}`) }}</template></td>
                     <td class="end num">{{ number(q.published) }}</td>
                     <td class="end num">{{ number(q.delivered) }}</td>
                     <td class="end num">{{ q.changed ? number(q.changed) : '–' }}</td>

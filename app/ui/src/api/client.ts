@@ -84,6 +84,7 @@ export const api = {
   places: (q: string, signal?: AbortSignal) => get<C.PlacesAnswer>('/places', { q }, signal),
   weather: (place: PlaceQuestion, from: string, until: string, lang: string) => get<C.WeatherAnswer>('/weather', { ...at(place), from, until, lang }),
   climate: (place: PlaceQuestion, lang: string) => get<C.ClimateAnswer>('/climate', { ...at(place), lang }),
+  history: (place: PlaceQuestion, from: string, until: string, lang: string) => get<C.HistoryAnswer>('/history', { ...at(place), from, until, days: true, lang }),
   search: (question: Query) => get<C.ClimateSearchAnswer>('/climate/search', question),
   value: (place: PlaceQuestion, field: C.Field, when: When) => get<C.ValueAnswer>('/values', { ...at(place), field, ...when }),
   entries: (past = false) => get<C.EntryList>('/entries', { past }),

@@ -4,6 +4,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Forecasts;
+using Wkp.Platform.History;
 
 namespace Wkp.Tests;
 
@@ -155,13 +156,14 @@ public sealed class ClimateSearchTests(DatabaseServer server) : IAsyncLifetime
         await _platform.Forecast("dwd-mosmix", 2, new ForecastRow("town", 20, 45, 16) { Gust = ForecastRow.Unknown });
         await using var agent = await _platform.Host.Agent(_platform.Reader);
         var tools = await agent.ListToolsAsync();
-        Assert.Equal(["find_climate", "get_climate", "get_coverage", "get_weather"], tools.Select(t => t.Name).Order());
+        Assert.Equal(["find_climate", "get_climate", "get_coverage", "get_history", "get_weather"], tools.Select(t => t.Name).Order());
         Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations!.ReadOnlyHint));
 
         var (from, until) = (_platform.Today, _platform.Today.AddDays(20));
         await Same<WeatherAnswer>("get_weather", new() { ["lat"] = 45, ["lon"] = 16, ["elevation"] = 200, ["from"] = $"{from:yyyy-MM-dd}", ["until"] = $"{until:yyyy-MM-dd}" },
             $"/api/v1/weather?lat=45&lon=16&elevation=200&from={from:yyyy-MM-dd}&until={until:yyyy-MM-dd}");
         await Same<ClimateAnswer>("get_climate", new() { ["lat"] = 45, ["lon"] = 16 }, "/api/v1/climate?lat=45&lon=16");
+        await Same<HistoryAnswer>("get_history", new() { ["lat"] = 45, ["lon"] = 16, ["from"] = "12-24", ["until"] = "12-26" }, "/api/v1/history?lat=45&lon=16&from=12-24&until=12-26");
         await Same<ClimateSearchAnswer>("find_climate",
             new() { ["month"] = 9, ["lat"] = 48, ["lon"] = 16, ["radiusKm"] = 1500, ["minTemperatureMax"] = 25, ["rain"] = "hardly_any,rare", ["heavyRain"] = true },
             $"/api/v1/climate/search?month=9{Around}&minTemperatureMax=25&rain=hardly_any,rare&heavyRain=true");

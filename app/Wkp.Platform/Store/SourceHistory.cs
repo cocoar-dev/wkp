@@ -44,8 +44,8 @@ public sealed class SourceHistory(WeatherReader weather, Sources sources)
                 row.GetString(2), row.Optional<DateTimeOffset?>(3), row.GetFieldValue<DateTimeOffset>(4), row.GetInt32(5), row.GetFieldValue<DateTimeOffset>(6),
                 row.Optional<DateTimeOffset?>(7))), snapshot.CancellationToken)).ToDictionary(p => p.Key);
         var decisions = await snapshot.Connection.Query($"""
-            select d.id, d.source_key, d.release, d.decided_at, d.published_revision is not null, s.kind = 'forecast', d.decided_by, d.decision_note, d.findings
-            from weather.delivery d join weather.source s on s.key = d.source_key where d.decided_at is not null order by d.decided_at desc, d.id desc limit {Listed}
+            select d.id, d.source_key, d.release, d.decided_at, d.published_revision is not null, d.decided_by = 'service', d.decided_by, d.decision_note, d.findings
+            from weather.delivery d where d.decided_at is not null order by d.decided_at desc, d.id desc limit {Listed}
             """,
             row => new DeliveryDecision(
                 row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetFieldValue<DateTimeOffset>(3), row.GetBoolean(4), row.GetBoolean(5),

@@ -113,6 +113,57 @@ public sealed class SourceFormatTests
     }
 
     [Fact]
+    public async Task Ghcn_days_stay_single_days()
+    {
+        var files = new Dictionary<string, byte[]>
+        {
+            ["/ghcnd-stations.txt"] = Encoding.UTF8.GetBytes(StationsOfGhcn),
+            ["/csv.gz/by_year/2025.csv.gz"] = Zip("""
+                XX000000001,20250101,TMAX,-15,,,N,
+                XX000000001,20250103,TMAX,20,,,N,
+                XX000000001,20250104,TMAX,9999,,X,N,
+                XX000000001,20250101,TMIN,-80,,,N,
+                XX000000001,20250102,PRCP,0,,,N,
+                XX000000001,20250101,SNWD,4,,,N,
+                XX000000001,20250102,SNWD,126,,,N,
+                XX000000001,20250103,SNWD,0,,,N,
+                XX000000001,20250102,TSUN,300,,,N,
+                XX000000002,20250101,TSUN,300,,,N,
+                XX999999999,20250101,TMAX,1,,,N,
+
+                """),
+            ["/csv.gz/by_year/2026.csv.gz"] = Zip("XX000000001,20260301,TMAX,100,,,N,\nXX000000001,20260302,TMAX,110,,,N,\n"),
+        };
+        using var web = new Web(new Files(files));
+        var (stations, days) = await new GhcnDays(web, new(2026, 3, 1)).Read([2025, 2026]);
+        Assert.Equal(["XX000000001"], stations.Select(s => s.Id));
+        const short No = DaysOfYear.Unknown;
+        Assert.Equal([2025, 2026], days.Select(d => d.Year));
+        // What failed a check is missing, 0 is a value, and the least snow is a centimetre.
+        Assert.Equal([[-15, No, 20], [-80], [No, 0], [1, 13, 0]], days[0].Values);
+        // The last line is about a day that has not come.
+        Assert.Equal((60, (short)100), (days[1].Values[0].Length, days[1].Values[0][^1]));
+    }
+
+    [Fact]
+    public void Snow_that_lies_in_warm_nights_is_none()
+    {
+        static DaysOfYear Days(params short[] nights) => new("a", 2025, [[], nights, [], [1, 1, 1]]);
+        Assert.Equal([1, 1, 1], Assert.Single(GhcnDays.WithoutWarmSnow([Days(-10, 20, 120)])).Values[3]);
+        Assert.Empty(Assert.Single(GhcnDays.WithoutWarmSnow([Days(60, 90, -10)])).Values[3]);
+        // Nobody knows how warm it was, so nothing speaks against the snow.
+        Assert.Equal([1, 1, 1], Assert.Single(GhcnDays.WithoutWarmSnow([Days()])).Values[3]);
+    }
+
+    [Fact]
+    public void Fetches_the_missing_years_and_those_that_can_still_change()
+    {
+        Assert.Equal(Enumerable.Range(2016, 11), GhcnDays.Wanted(2026, new HashSet<int>()));
+        Assert.Equal([2025, 2026], GhcnDays.Wanted(2026, Enumerable.Range(2016, 11).ToHashSet()));
+        Assert.Equal([2018, 2025, 2026], GhcnDays.Wanted(2026, Enumerable.Range(2010, 16).Where(y => y != 2018).ToHashSet()));
+    }
+
+    [Fact]
     public async Task Tries_again_when_the_line_breaks_but_not_when_a_file_is_missing()
     {
         var broken = new Files(new() { ["/a"] = [1, 2] }) { Failures = 2 };

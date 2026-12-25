@@ -19,7 +19,8 @@ internal static class StoreServices
         .AddSingleton<DeliveryComparison>()
         .AddSingleton<DeliverySealer>()
         .AddSingleton<DeliveryPublisher>()
-        .AddSingleton<ForecastPublisher>();
+        .AddSingleton<ForecastPublisher>()
+        .AddSingleton<HistoryPublisher>();
 
     private static NpgsqlDataSource Database(string? connection, LoadSettings load)
     {

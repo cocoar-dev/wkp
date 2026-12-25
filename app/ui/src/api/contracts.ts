@@ -4,6 +4,8 @@ export type Permission = 'read' | 'edit' | 'publish';
 export type MonthField = 'temperatureMax' | 'temperatureMin' | 'rainDayShare' | 'rainAmount' | 'sunshineHours';
 export type DayField = 'temperatureMax' | 'temperatureMin' | 'condition' | 'rainProbability' | 'rainAmount' | 'gustMax';
 export type Field = MonthField | DayField;
+/** What stations measure on a day. */
+export type HistoryField = 'temperatureMax' | 'temperatureMin' | 'rainAmount' | 'snowDepth';
 export type Condition = 'clear' | 'partly_cloudy' | 'cloudy' | 'fog' | 'rain' | 'sleet' | 'snow' | 'thunderstorm';
 
 export interface Position {
@@ -42,7 +44,7 @@ export interface MeAnswer {
 export interface SourceInfo {
   key: string;
   name: string;
-  kind: 'forecast' | 'typical';
+  kind: 'forecast' | 'typical' | 'history';
   license: string;
   licenseUrl: string;
   attribution?: string;
@@ -130,6 +132,51 @@ export interface ClimateAnswer {
   months: { month: number; values: TypicalValues }[];
   origins: Partial<Record<MonthField, Origin>>;
   entries: EnteredValue[];
+  notes: Note[];
+  sources: SourceInfo[];
+}
+
+export interface MeasuredValue {
+  date: string;
+  value: number;
+}
+
+/** The days of the question in one year. The temperatures are averages, the rain is a sum, and the snow is the deepest. */
+export interface HistoryYear extends Partial<Record<HistoryField, number>> {
+  /** The one of the first day. */
+  year: number;
+  from: string;
+  until: string;
+  rainDays?: number;
+  warmest?: MeasuredValue;
+  coldest?: MeasuredValue;
+  wettest?: MeasuredValue;
+  days?: ({ date: string } & Partial<Record<HistoryField, number>>)[];
+}
+
+export interface HistoryOrigin extends Position {
+  source: string;
+  station: string;
+  stationId: string;
+  distanceKm: number;
+  elevation?: number;
+  elevationDifference?: number;
+  completeYears: number;
+  measuredUntil: string;
+}
+
+export interface HistoryAnswer {
+  place: Place;
+  /** Month and day, such as 12-24. */
+  from: string;
+  until: string;
+  firstYear: number;
+  lastYear: number;
+  years: HistoryYear[];
+  runningYear?: HistoryYear;
+  average: { temperatureMax?: number; temperatureMin?: number; rainAmount?: number; rainDays?: number };
+  extremes: { warmest?: MeasuredValue; coldest?: MeasuredValue; wettest?: MeasuredValue; deepestSnow?: MeasuredValue };
+  origins: Partial<Record<HistoryField, HistoryOrigin>>;
   notes: Note[];
   sources: SourceInfo[];
 }
@@ -309,7 +356,7 @@ export interface SealedDelivery {
 }
 
 export interface ComparedQuantity {
-  field: MonthField;
+  field: MonthField | HistoryField;
   published: number;
   delivered: number;
   both: number;

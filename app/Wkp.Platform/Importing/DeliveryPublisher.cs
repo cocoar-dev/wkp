@@ -43,16 +43,12 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
               set kind = excluded.kind, name = excluded.name, position = excluded.position, elevation = excluded.elevation
               where (p.kind, p.name, p.position::geometry, p.elevation) is distinct from (excluded.kind, excluded.name, excluded.position::geometry, excluded.elevation)
             """, cancellationToken, id, delivery.Source);
-        await connection.ExecuteLong("delete from weather.typical t using weather.point p where p.id = t.point_id and p.source_key = $1", cancellationToken, delivery.Source);
-        var values = await connection.ExecuteLong("""
-            insert into weather.typical (point_id, quantity, delivery_id, months, from_year, until_year, years)
-            select p.id, d.quantity, $1, d.months, d.from_year, d.until_year, d.years
-            from weather.delivered_typical d join weather.point p on p.source_key = $2 and p.external_id = d.external_id
-            where d.delivery_id = $1
-            """, cancellationToken, id, delivery.Source);
         await connection.Execute(
             "update weather.delivery set status = 'published', published_revision = $2, decided_by = $3, decision_note = nullif($4, ''), decided_at = $5 where id = $1", cancellationToken,
             id, change.Revision, actor, note?.Trim() ?? "", clock.GetUtcNow());
+        var values = delivery.IsHistory
+            ? await DayDeliveries.Publish(connection, id, delivery.Source, clock.GetUtcNow(), cancellationToken)
+            : await PublishTypical(connection, id, delivery.Source, cancellationToken);
         await connection.ExecuteLong("""
             delete from weather.delivered_point where delivery_id in (
               select id from weather.delivery where source_key = $1 and published_revision is not null order by published_revision desc offset $2)
@@ -60,6 +56,17 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
         log.LogInformation("Delivery {Delivery} of {Source} is published with {Values} values.", id, delivery.Source, values);
         return true;
     }, cancellationToken);
+
+    private static async Task<int> PublishTypical(NpgsqlConnection connection, long id, string source, CancellationToken cancellationToken)
+    {
+        await connection.ExecuteLong("delete from weather.typical t using weather.point p where p.id = t.point_id and p.source_key = $1", cancellationToken, source);
+        return await connection.ExecuteLong("""
+            insert into weather.typical (point_id, quantity, delivery_id, months, from_year, until_year, years)
+            select p.id, d.quantity, $1, d.months, d.from_year, d.until_year, d.years
+            from weather.delivered_typical d join weather.point p on p.source_key = $2 and p.external_id = d.external_id
+            where d.delivery_id = $1
+            """, cancellationToken, id, source);
+    }
 
     public async Task Reject(long id, string actor, string? note, CancellationToken cancellationToken)
     {
@@ -71,6 +78,7 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
             "update weather.delivery set status = 'rejected', decided_by = $2, decision_note = nullif($3, ''), decided_at = $4 where id = $1", cancellationToken,
             id, actor, note?.Trim() ?? "", clock.GetUtcNow());
         await connection.ExecuteLong("delete from weather.delivered_point where delivery_id = $1", cancellationToken, id);
+        await connection.ExecuteLong("delete from weather.daily where delivery_id = $1", cancellationToken, id);
         await transaction.CommitAsync(CancellationToken.None);
     }
 
@@ -83,13 +91,14 @@ public sealed class DeliveryPublisher(NpgsqlDataSource database, WeatherWriter w
     }
 
     /// <summary>The delivery, kept from other decisions until the end of the transaction.</summary>
-    private static async Task<(string Source, string Status, long? ComparedWith, long? Published)> Open(NpgsqlConnection connection, long id, CancellationToken cancellationToken)
+    private static async Task<(string Source, string Status, long? ComparedWith, long? Published, bool IsHistory)> Open(NpgsqlConnection connection, long id, CancellationToken cancellationToken)
     {
         var delivery = (await connection.Query("""
             select d.source_key, d.status, d.compared_with,
-              (select p.id from weather.delivery p where p.source_key = d.source_key and p.published_revision is not null order by p.published_revision desc limit 1)
+              (select p.id from weather.delivery p where p.source_key = d.source_key and p.published_revision is not null order by p.published_revision desc limit 1),
+              (select s.kind = 'history' from weather.source s where s.key = d.source_key)
             from weather.delivery d where d.id = $1 for update of d
-            """, row => (Source: row.GetString(0), Status: row.GetString(1), ComparedWith: row.Optional<long?>(2), Published: row.Optional<long?>(3)),
+            """, row => (Source: row.GetString(0), Status: row.GetString(1), ComparedWith: row.Optional<long?>(2), Published: row.Optional<long?>(3), IsHistory: row.GetBoolean(4)),
             cancellationToken, id)).SingleOrDefault();
         return delivery switch
         {

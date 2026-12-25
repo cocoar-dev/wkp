@@ -47,7 +47,7 @@ export function useText() {
   const monthFormat = format({ month: 'long', timeZone: 'UTC' });
   const monthShortFormat = format({ month: 'short', timeZone: 'UTC' });
   const momentFormat = format({ day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-  const yearFormat = format({ day: 'numeric', month: 'long', year: 'numeric' });
+  const yearFormat = format({ day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const plural = computed(() => new Intl.PluralRules(language.value));
 
   const t = (key: TextKey, params?: Params): string => service.t(key, params);
@@ -81,7 +81,8 @@ export function useText() {
     monthShort: (month: number) => monthShortFormat.value.format(Date.UTC(2026, month - 1, 1)),
     span: (from: string, until: string) => (from === until ? day(from) : t('span', { from: day(from), until: day(until) })),
     moment: (time: string) => momentFormat.value.format(new Date(time)),
-    date: (time: string) => yearFormat.value.format(new Date(time)),
+    /** A date with its year. */
+    fullDay: (date: string) => yearFormat.value.format(at(date)),
     async setLanguage(next: Language) {
       localStorage.setItem(STORED, next);
       document.documentElement.lang = next;

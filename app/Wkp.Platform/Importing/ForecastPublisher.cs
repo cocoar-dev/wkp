@@ -11,7 +11,8 @@ namespace Wkp.Platform.Importing;
 /// </summary>
 public sealed class ForecastPublisher(NpgsqlDataSource database, WeatherWriter writer, TimeProvider clock, ILogger<ForecastPublisher> log)
 {
-    private const string Actor = "service";
+    /// <summary>Who decided, when nobody did.</summary>
+    internal const string Actor = "service";
 
     /// <summary>With fewer points than this share of the published ones something is missing.</summary>
     private const double MinShareOfPublished = 0.8;
@@ -209,33 +210,4 @@ public sealed class ForecastPublisher(NpgsqlDataSource database, WeatherWriter w
     private static string Columns { get; } = string.Join(", ", ForecastValue.All.Select(v => v.Key));
 
     private sealed record Delivered(string Source, DateTimeOffset? IssuedAt, int Points, int Values, long? Published, DateTimeOffset? PublishedIssue);
-}
-
-/// <summary>Looks for new forecasts as long as the service runs.</summary>
-internal sealed class ForecastArrival(ForecastPublisher publisher, Hosting.DatabaseState state, ILogger<ForecastArrival> log) : BackgroundService
-{
-    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(30);
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await state.Ready.WaitAsync(stoppingToken);
-        while (true)
-        {
-            try
-            {
-                await publisher.PublishAll(stoppingToken);
-            }
-            catch (NpgsqlException exception) when (Api.ApiErrors.IsUnavailable(exception))
-            {
-                log.LogWarning("The forecasts wait: the database is not available ({Kind}).", exception.SqlState ?? exception.InnerException?.GetType().Name);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // The published forecast stays, and the health says when it is overdue.
-                log.LogError(exception, "A forecast could not be published.");
-            }
-
-            await Task.Delay(Pause, stoppingToken);
-        }
-    }
 }

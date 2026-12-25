@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type * as C from '../src/api/contracts';
 import { addDays, monthsOf } from '../src/domain/days';
+import { type PartOfYear, countDays, isPart, MAX_DAYS } from '../src/domain/part-of-year';
 import { DAILY, MONTH_FIELDS, kindOf } from '../src/domain/values';
 import * as data from './data';
 import { type Lang, ME, type Station, TODAY, clock, entries, sentence, stations } from './data';
@@ -127,7 +128,72 @@ function weather(query: URLSearchParams): C.WeatherAnswer {
     forecast: days.length ? { days, origins: Object.fromEntries(fields.map((f) => [f, forecastOrigin(at)])), entries: mine.map((e) => entered(e, at)) } : undefined,
     typical: parts.length ? { from: first, until, values: { ...means, dayLength: 9, text: sentence(means, lang) }, origins: climate.origins, entries: [] } : undefined,
     notes: at.elevation === undefined ? [{ code: 'elevation_unknown', text: elevationUnknown[lang] }] : [],
-    sources: data.sources,
+    sources: data.sources.filter((s) => s.kind !== 'history'),
+  };
+}
+
+/** The dates of the days that begin in a year. */
+function datesIn(year: number, { from, until }: PartOfYear): string[] {
+  const last = `${year + (until < from ? 1 : 0)}-${until}`;
+  const dates: string[] = [];
+  // 29 February becomes 1 March in most years, which may be after the last day.
+  for (let date = addDays(`${year}-${from}`, 0); date <= last; date = addDays(date, 1)) dates.push(date);
+  return dates;
+}
+
+function history(query: URLSearchParams): C.HistoryAnswer {
+  const at = asked(query);
+  const [from, until] = [query.get('from'), query.get('until')];
+  if (!isPart(from) || !isPart(until)) throw new Problem(400, 'invalid', "'from' and 'until' are a month and a day, such as 12-24.");
+  const part = { from, until };
+  if (countDays(part) > MAX_DAYS) throw new Problem(400, 'invalid', `At most ${MAX_DAYS} days at once.`);
+  const lang = spoken(query);
+  const running = Number(TODAY.slice(0, 4));
+  const station = around(at).find((s) => s.source === 'ghcn-daily' && (at.elevation === undefined || Math.abs(s.elevation - at.elevation) <= 300));
+
+  const highest = (values: (C.MeasuredValue | undefined)[], sign = 1) => values.filter((v) => v !== undefined).sort((a, b) => sign * (b.value - a.value) || b.date.localeCompare(a.date))[0];
+  const inYear = (year: number): C.HistoryYear => {
+    const dates = datesIn(year, part);
+    const days = dates.map((date) => ({ date, ...(station && data.onDay(station, date)) }));
+    const known = (field: C.HistoryField) => days.flatMap(({ date, [field]: value }) => (value === undefined ? [] : [{ date, value }]));
+    const [warm, cold, rain, snow] = (['temperatureMax', 'temperatureMin', 'rainAmount', 'snowDepth'] as const).map(known) as [C.MeasuredValue[], C.MeasuredValue[], C.MeasuredValue[], C.MeasuredValue[]];
+    const enough = (values: C.MeasuredValue[]) => values.length > 0 && values.length >= (dates.length < 10 ? dates.length : dates.length - Math.floor(dates.length / 10));
+    const sum = (values: C.MeasuredValue[]) => values.reduce((all, v) => all + v.value, 0);
+    return {
+      year, from: dates[0]!, until: dates.at(-1)!, days,
+      temperatureMax: enough(warm) ? one(sum(warm) / warm.length) : undefined, temperatureMin: enough(cold) ? one(sum(cold) / cold.length) : undefined,
+      rainAmount: enough(rain) ? one(sum(rain)) : undefined, rainDays: enough(rain) ? rain.filter((v) => v.value >= 1).length : undefined,
+      snowDepth: highest(snow)?.value, warmest: highest(warm), coldest: highest(cold, -1), wettest: highest(rain.filter((v) => v.value > 0)),
+    };
+  };
+  const years = Array.from({ length: 10 }, (_, i) => running - 10 + i).filter((year) => datesIn(year, part).length).map(inYear);
+  const now = datesIn(running, part).length ? inYear(running) : undefined;
+  const mean = (field: 'temperatureMax' | 'temperatureMin' | 'rainAmount' | 'rainDays') => {
+    const values = years.map((y) => y[field]).filter((v) => v !== undefined);
+    return values.length ? one(values.reduce((a, b) => a + b, 0) / values.length) : undefined;
+  };
+  const origins = Object.fromEntries((['temperatureMax', 'temperatureMin', 'rainAmount', 'snowDepth'] as const).flatMap((field) => {
+    const count = years.filter((y) => y[field] !== undefined).length;
+    if (!station || count < 3) return [];
+    return [[field, { ...origin(at, station), source: 'ghcn-days', completeYears: count, measuredUntil: data.MEASURED_UNTIL }]];
+  })) as C.HistoryAnswer['origins'];
+  const gaps = years.filter((y) => y.rainAmount === undefined).map((y) => y.year).join(', ');
+  const note = (code: string, en: string, de: string): C.Note => ({ code, text: lang === 'de' ? de : en });
+  const last = data.MEASURED_UNTIL;
+  const lastDe = last.split('-').reverse().join('.');
+  return {
+    place: place(at), from, until, firstYear: running - 10, lastYear: running - 1, years, runningYear: now?.warmest && now,
+    average: { temperatureMax: mean('temperatureMax'), temperatureMin: mean('temperatureMin'), rainAmount: mean('rainAmount'), rainDays: mean('rainDays') },
+    extremes: { warmest: highest(years.map((y) => y.warmest)), coldest: highest(years.map((y) => y.coldest), -1), wettest: highest(years.map((y) => y.wettest)), deepestSnow: highest(years.flatMap((y) => y.days!.map((d) => (d.snowDepth ? { date: d.date, value: d.snowDepth } : undefined)))) },
+    origins,
+    notes: !station ? [] : [
+      ...(now?.warmest
+        ? [note('running_year', `${running} is there to compare. It counts neither for the average nor for the extremes. The last measured day is ${last}.`, `${running} steht zum Vergleich dabei und zählt weder zum Durchschnitt noch zu den Höchstwerten. Der letzte gemessene Tag ist der ${lastDe}.`)]
+        : now ? [note('running_year_missing', `There are no measured values of these days in ${running} yet. The last measured day is ${last}.`, `Für ${running} gibt es an diesen Tagen noch keine gemessenen Werte. Der letzte gemessene Tag ist der ${lastDe}.`)] : []),
+      ...(gaps ? [note('incomplete_years', `Days are missing in ${gaps}. Without enough days a year has no average and no sum, but its highest and lowest values count.`, `In ${gaps} fehlen Tage. Ohne genug Tage hat ein Jahr keinen Mittelwert und keine Summe, seine höchsten und tiefsten Werte zählen aber.`)] : []),
+      ...(at.elevation === undefined ? [{ code: 'elevation_unknown', text: elevationUnknown[lang] }] : []),
+    ],
+    sources: data.sources.filter((s) => s.kind === 'history'),
   };
 }
 
@@ -272,6 +338,7 @@ const routes: [method: string, path: RegExp, needs: C.Permission | null, handler
   ['GET', /^\/reference$/, 'read', () => ({ sources: data.sources })],
   ['GET', /^\/places$/, 'read', ({ query }) => find(query.get('q')!)],
   ['GET', /^\/weather$/, 'read', ({ query }) => weather(query)],
+  ['GET', /^\/history$/, 'read', ({ query }) => history(query)],
   ['GET', /^\/climate$/, 'read', ({ query }) => year(asked(query), spoken(query))],
   ['GET', /^\/climate\/search$/, 'read', ({ query }) => search(query)],
   ['GET', /^\/values$/, 'read', ({ query, may }) => value(query, may('edit'))],

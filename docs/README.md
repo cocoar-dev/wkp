@@ -1,6 +1,6 @@
 # Documentation of WKP
 
-WKP stores forecasts and typical weather from several sources. People look it up in the browser, and programs and assistants ask for it.
+WKP stores forecasts, typical weather and what was measured in the last years, from several sources. People look it up in the browser, and programs and assistants ask for it.
 
 | Page | For whom |
 |---|---|
