@@ -61,6 +61,49 @@ internal static class Intake
             return forecasts.Count;
         });
 
+    /// <param name="days">What each station measured, one row for each year.</param>
+    public static Task<(long Id, int Points, int Values)> Deliver(
+        string connectionString, Delivery delivery, IReadOnlyList<Station> stations, IEnumerable<DaysOfYear> days) => Deliver(
+        connectionString, delivery, stations.Count, stations.Select(s => new Point(s.Id, "station", s.Name, s.Lat, s.Lon, s.Elevation)),
+        async (connection, id) =>
+        {
+            var rows = 0;
+            await using var copy = await connection.BeginBinaryImportAsync(
+                "copy intake.daily (delivery_id, external_id, year, temperature_max, temperature_min, rain_amount, snow_depth) from stdin (format binary)");
+            foreach (var year in days)
+            {
+                await copy.StartRowAsync();
+                await copy.WriteAsync(id, NpgsqlDbType.Bigint);
+                await copy.WriteAsync(year.Station, NpgsqlDbType.Text);
+                await copy.WriteAsync(year.Year, NpgsqlDbType.Integer);
+                foreach (var values in year.Values)
+                {
+                    await copy.WriteAsync(Array.ConvertAll(values, v => v == DaysOfYear.Unknown ? (short?)null : v), NpgsqlDbType.Array | NpgsqlDbType.Smallint);
+                }
+
+                rows++;
+            }
+
+            await copy.CompleteAsync();
+            return rows;
+        });
+
+    /// <summary>The years of a source with published days.</summary>
+    public static async Task<IReadOnlySet<int>> KnownYears(string connectionString, string source)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select year from intake.known_year where source_key = $1", connection) { Parameters = { new() { Value = source } } };
+        await using var reader = await command.ExecuteReaderAsync();
+        var years = new HashSet<int>();
+        while (await reader.ReadAsync())
+        {
+            years.Add(reader.GetInt32(0));
+        }
+
+        return years;
+    }
+
     /// <summary>When the newest forecast of a source was computed that the store has seen, whatever became of it. Fails when nobody could deliver anyway.</summary>
     public static async Task<DateTimeOffset?> Newest(string connectionString, string source)
     {

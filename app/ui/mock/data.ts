@@ -16,6 +16,7 @@ export const sources: C.SourceInfo[] = [
   { key: 'dwd-mosmix', name: 'DWD MOSMIX', kind: 'forecast', license: 'CC-BY-4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', attribution: 'Data basis: Deutscher Wetterdienst', modification: 'Hourly values combined into days' },
   { key: 'ecmwf-open-data', name: 'ECMWF Open Data', kind: 'forecast', license: 'CC-BY-4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', attribution: 'Source: www.ecmwf.int', modification: 'Values of several hours combined into days' },
   { key: 'ghcn-daily', name: 'GHCN-Daily', kind: 'typical', license: 'CC0-1.0', licenseUrl: 'https://registry.opendata.aws/noaa-ghcn/', attribution: 'NOAA, Global Historical Climatology Network daily', modification: 'Daily values averaged over several years' },
+  { key: 'ghcn-days', name: 'GHCN-Daily, single days', kind: 'history', license: 'CC0-1.0', licenseUrl: 'https://registry.opendata.aws/noaa-ghcn/', attribution: 'NOAA, Global Historical Climatology Network daily', modification: 'Values with a failed quality check left out' },
 ];
 
 export interface Station extends C.Position {
@@ -81,6 +82,25 @@ export function sentence(values: { temperatureMax?: number; rainDayShare?: numbe
   return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : undefined;
 }
 
+/** The last day that a station told of. */
+export const MEASURED_UNTIL = addDays(TODAY, -7);
+/** What a station measured on a day. Eichberg lacks days with rain in one year, and tells of snow only while it lies. */
+export function onDay(station: Station, date: string): Partial<Record<C.HistoryField, number>> {
+  if (date > MEASURED_UNTIL) return {};
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const at = month + (day - 15) / 30;
+  const seed = year * 372 + month * 31 + day;
+  const mild = 2.6 * chance(year * 12 + month) + 1.8 * chance(Math.floor(seed / 4)) + 2.4 * chance(seed);
+  const wet = Math.abs(chance(seed + 7));
+  const depth = Math.round(26 * Math.cos(((at - 1.3) / 12) * 2 * Math.PI) - 14 + 14 * chance(year));
+  return {
+    temperatureMax: round(measured(station, 'temperatureMax', at)! + mild, 1),
+    temperatureMin: round(measured(station, 'temperatureMin', at)! + mild * 0.7 + chance(seed + 3), 1),
+    ...(year === LAST_YEAR - 6 && day > 9 && day < 20 ? {} : { rainAmount: wet < 0.66 ? 0 : round((wet - 0.64) * 48, 1) }),
+    ...(station.id === 'S-EICH' && depth > 0 ? { snowDepth: depth } : {}),
+  };
+}
+
 const conditions: C.Condition[] = ['cloudy', 'rain', 'rain', 'partly_cloudy', 'clear', 'clear', 'fog', 'snow', 'cloudy', 'sleet'];
 /** The next ten days. The last one lacks the gusts. */
 export const forecastDays = (elevation: number): C.ForecastDay[] =>
@@ -112,6 +132,7 @@ export const published: Record<string, NonNullable<C.SourceStatus['published']>>
   'dwd-mosmix': { release: 'a', issuedAt, retrievedAt: hoursAgo(8), points: 5500, publishedAt: hoursAgo(8), nextExpectedAt: hoursAgo(-4) },
   'ecmwf-open-data': { release: 'b', issuedAt: hoursAgo(12), retrievedAt: hoursAgo(5), points: 370000, publishedAt: hoursAgo(5), nextExpectedAt: hoursAgo(-7) },
   'ghcn-daily': { release: years, retrievedAt: daysAgo(30), points: 31000, publishedAt: daysAgo(30) },
+  'ghcn-days': { release: addDays(TODAY, -5), retrievedAt: daysAgo(5), points: 41000, publishedAt: daysAgo(5) },
 };
 
 export const intake: C.IntakeInfo[] = [{ id: 21, source: 'ghcn-daily', release: years, tool: 'import', retrievedAt: hoursAgo(1), complete: true, points: 31020, values: 92000 }];

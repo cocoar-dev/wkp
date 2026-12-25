@@ -10,6 +10,9 @@ const string Usage = """
       dwd-climat       Monthly values of the Deutscher Wetterdienst
       ghcn-daily       Daily values of NOAA. Reads about 6 GB.
 
+    What was measured on each day of the last ten years and the running one, once a month:
+      ghcn-days        Daily values of NOAA. Reads about 2 GB the first time, and then the last two years with about 300 MB.
+
     Forecasts, every hour. Nothing happens until the source has a newer one:
       dwd-mosmix       Places of the Deutscher Wetterdienst. Reads about 85 MB.
       ecmwf-open-data  The grid of ECMWF for the whole world. Reads about 200 MB.
@@ -17,7 +20,7 @@ const string Usage = """
     WKP_IMPORT_CONNECTION holds the connection string of PostgreSQL.
     """;
 
-if (args is not [DwdClimat.Key or GhcnDaily.Key or DwdMosmix.Key or EcmwfOpenData.Key])
+if (args is not [DwdClimat.Key or GhcnDaily.Key or GhcnDays.Key or DwdMosmix.Key or EcmwfOpenData.Key])
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -51,6 +54,17 @@ try
         Console.WriteLine($"Read after {watch.Elapsed.TotalSeconds:F0} s. Delivering ...");
         var delivered = await Intake.Deliver(connection, new(args[0], $"{issued:yyyy-MM-ddTHH}Z", retrievedAt, issued), forecasts);
         Console.WriteLine($"Delivery {delivered.Id} is complete: {delivered.Points} points, {watch.Elapsed.TotalSeconds:F0} s.");
+        return 0;
+    }
+
+    if (args[0] == GhcnDays.Key)
+    {
+        var wanted = GhcnDays.Wanted(retrievedAt.Year, await Intake.KnownYears(connection, GhcnDays.Key));
+        Console.WriteLine($"Reading {args[0]} for {string.Join(", ", wanted)} ...");
+        var (measuring, days) = await new GhcnDays(web, DateOnly.FromDateTime(retrievedAt.UtcDateTime)).Read(wanted);
+        Console.WriteLine($"Read after {watch.Elapsed.TotalSeconds:F0} s. Delivering ...");
+        var measured = await Intake.Deliver(connection, new(args[0], $"{retrievedAt:yyyy-MM-dd}", retrievedAt), measuring, days);
+        Console.WriteLine($"Delivery {measured.Id} is complete: {measured.Points} stations, {measured.Values} years of a station, {watch.Elapsed.TotalSeconds:F0} s.");
         return 0;
     }
 

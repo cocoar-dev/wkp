@@ -61,6 +61,8 @@ The list below has the entries that count. **Past** has those that were taken ba
 
 The service checks and publishes **forecasts** itself. When one does not pass, it says **Last one rejected**, and the one before counts on. There is nothing to do: the next one comes in a few hours. **Overdue** means that the import does not run or the source is down.
 
+**Measured days** need a person for the first delivery of a source only. The service publishes the next ones itself when they pass the checks, and otherwise a person decides, as below. Nobody can enter a value for a past day.
+
 **Typical weather** waits for a person who may publish:
 
 1. **Have it checked** takes over the delivery that has arrived and compares it with what counts now.
@@ -73,7 +75,7 @@ The service checks and publishes **forecasts** itself. When one does not pass, i
 </picture>
 </p>
 
-The service stops a delivery when a value changed a lot at more than 5 % of the stations, or when more than a fifth of its values is missing. A lot is what counts as far for a month above, on average over the year. Look at the map and the months of some stations:
+The service stops a delivery when a value changed a lot at more than 5 % of the stations, or when more than a fifth of its values is missing. A lot is what counts as far for a month above, on average over the year. For measured days it looks at the days that were there before, station by station and year by year. A lot is then on average more than 1 °C, 2 mm of rain or 5 cm of snow a day, or a fifth of the days missing. Look at the map and the months of some stations, which measured days do not have:
 
 - **Reject the delivery** when the new values are wrong. The ones before count on.
 - **Publish nevertheless** when they are right, such as after the source corrected its data.

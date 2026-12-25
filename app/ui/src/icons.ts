@@ -3,7 +3,7 @@ import type { Condition } from './api/contracts';
 
 /** Line icons of Lucide (ISC): the signs of the weather, and what the components do not have themselves. */
 const files = import.meta.glob<string>(
-  '/node_modules/lucide-static/icons/{ban,circle-help,cloud,cloud-fog,cloud-hail,cloud-lightning,cloud-rain,cloud-snow,cloud-sun,compass,database,droplet,fingerprint-pattern,list,mail,map,map-pin,mountain,pencil,sun,undo-2,wind}.svg',
+  '/node_modules/lucide-static/icons/{ban,circle-help,cloud,cloud-fog,cloud-hail,cloud-lightning,cloud-rain,cloud-snow,cloud-sun,compass,database,droplet,fingerprint-pattern,history,list,mail,map,map-pin,mountain,pencil,sun,undo-2,wind}.svg',
   { eager: true, query: '?raw', import: 'default' },
 );
 

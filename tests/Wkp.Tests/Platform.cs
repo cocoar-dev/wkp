@@ -279,6 +279,36 @@ public sealed class Platform(DatabaseServer server) : IAsyncLifetime
         static string Array<T>(T[] values) => $"'{{{string.Join(',', values.Select(v => v is null ? "NULL" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)))}}}'";
     }
 
+    /// <summary>What an import tool of measured days leaves in the intake.</summary>
+    internal async Task<long> FillDays(string source, params IReadOnlyList<DaysRow> rows)
+    {
+        var id = await Scalar<long>(
+            $"insert into intake.delivery (source_key, release, tool, retrieved_at) values ('{source}', 'r', 'test', '{Host.Clock.GetUtcNow():O}') returning id");
+        var stations = rows.DistinctBy(r => r.Station).ToList();
+        foreach (var row in stations)
+        {
+            await Execute(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+                insert into intake.point (delivery_id, external_id, kind, name, lat, lon, elevation)
+                values ({id}, '{row.Station}', 'station', 'Station {row.Station}', {row.Lat}, {row.Lon}, {row.Elevation})
+                """));
+        }
+
+        foreach (var row in rows)
+        {
+            var days = Enumerable.Range(0, row.Until.DayOfYear).Select(day => row.On(new DateOnly(row.Until.Year, 1, 1).AddDays(day))).ToList();
+            await Execute($"""
+                insert into intake.daily (delivery_id, external_id, year, temperature_max, temperature_min, rain_amount, snow_depth)
+                values ({id}, '{row.Station}', {row.Until.Year}, {Array(days.Select(d => d.Max * 10))}, {Array(days.Select(d => d.Min * 10))},
+                  {Array(days.Select(d => d.Rain * 10))}, {Array(days.Select(d => d.Snow))})
+                """);
+        }
+
+        await Execute($"update intake.delivery set completed_at = now(), point_count = {stations.Count}, value_count = {rows.Count} where id = {id}");
+        return id;
+
+        static string Array(IEnumerable<double?> values) => $"'{{{string.Join(',', values.Select(v => v is { } known ? $"{Math.Round(known):0}" : "NULL"))}}}'";
+    }
+
     /// <summary>Delivers a forecast and lets the service decide about it.</summary>
     internal async Task Forecast(string source, double ageHours, params IReadOnlyList<ForecastRow> rows)
     {
@@ -341,6 +371,13 @@ internal sealed record ForecastRow(string Point, float Warmest = 20, double Lat 
 
     public static T[] Same<T>(T value) => [.. Enumerable.Repeat(value, Days)];
 }
+
+/// <summary>What a station measured in a year.</summary>
+/// <param name="Until">The last day of the year that is in the delivery.</param>
+internal sealed record DaysRow(string Station, DateOnly Until, Func<DateOnly, Measured> On, double Lat = 48, double Lon = 16, double Elevation = 200);
+
+/// <summary>On a day, in degrees, millimetres and centimetres.</summary>
+internal readonly record struct Measured(double? Max, double? Min, double? Rain, double? Snow = null);
 
 /// <summary>Base of the tests of one database.</summary>
 public abstract class PlatformTests(Platform platform) : IClassFixture<Platform>

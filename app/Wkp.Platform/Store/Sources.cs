@@ -7,6 +7,9 @@ public enum SourceKind
 
     /// <summary>What is typical for a month.</summary>
     Typical,
+
+    /// <summary>What was measured on single days.</summary>
+    History,
 }
 
 /// <summary>Where values are from, and what its license asks for.</summary>

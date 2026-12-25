@@ -4,6 +4,7 @@ using ModelContextProtocol.Server;
 using Wkp.Platform.Api;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Forecasts;
+using Wkp.Platform.History;
 using Wkp.Platform.Store;
 
 namespace Wkp.Platform.Agents;
@@ -18,15 +19,15 @@ public sealed record KnownSource(
 public sealed record Coverage(IReadOnlyList<KnownSource> Sources, IReadOnlyList<string> Notes);
 
 /// <summary>The tools for agents. They ask the same as the HTTP API and only word the answer for a model.</summary>
-internal sealed class AgentTools(Sources sources, PlaceWeather weather, TypicalWeather typical, ClimateSearch search)
+internal sealed class AgentTools(Sources sources, PlaceWeather weather, TypicalWeather typical, PastWeather past, ClimateSearch search)
 {
     public const string NoData = "The store has no weather data yet. It cannot say anything about the weather anywhere.";
 
     public const string NotKnown =
-        "The store knows no names of places, no warnings, no values of single hours, no temperature of the sea and nothing about the weather of past days.";
+        "The store knows no names of places, no warnings, no values of single hours, no temperature of the sea, and nothing about past days except what stations measured in the last ten years.";
 
     [McpServerTool(Name = "get_coverage", Title = "Get the coverage", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Lists the sources of the weather data with their licenses, whether they forecast days or tell what is typical for a month, and how old their data are.")]
+    [Description("Lists the sources of the weather data with their licenses, whether they forecast days, tell what is typical for a month or measured single days, and how old their data are.")]
     public async Task<Coverage> Coverage(CancellationToken cancellationToken = default)
     {
         var states = await sources.Read(cancellationToken);
@@ -56,6 +57,21 @@ internal sealed class AgentTools(Sources sources, PlaceWeather weather, TypicalW
         [Description("Latitude in degrees.")] double lat, [Description("Longitude in degrees.")] double lon, [Description(Height)] double? elevation = null,
         CancellationToken cancellationToken = default) =>
         typical.Year(lat, lon, elevation, Language.En, cancellationToken);
+
+    [McpServerTool(Name = "get_history", Title = "Get the last years", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("""
+        What a station measured at a place on the same days in each of the last ten years, such as for 'Was February ever this warm?' or 'Does it often snow at Christmas?'.
+        'years' has one row for each complete year, 'average' and 'extremes' are about them, and 'runningYear' is there to compare. Nothing before 'firstYear' is
+        known: say 'in the last ten years' and never 'ever'. It is no forecast.
+        """)]
+    public Task<HistoryAnswer> History(
+        [Description("Latitude in degrees.")] double lat, [Description("Longitude in degrees.")] double lon,
+        [Description("The first day in every year, as month and day, such as 02-01.")] string from,
+        [Description("The last day, such as 02-29 for the whole February. Before the first one it is in the next year. At most 92 days.")] string until,
+        [Description(Height)] double? elevation = null,
+        [Description("Whether to have the values of every single day. Leave it out unless a question needs them: the answer gets long.")] bool? days = null,
+        CancellationToken cancellationToken = default) =>
+        past.Answer(lat, lon, elevation, from, until, days ?? false, Language.En, cancellationToken);
 
     [McpServerTool(Name = "find_climate", Title = "Find a climate", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("""

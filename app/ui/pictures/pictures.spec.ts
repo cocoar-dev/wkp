@@ -22,6 +22,7 @@ interface Scene {
 }
 
 const EICHBERG = '/?lat=47.5&lon=13.4&elevation=500&name=Eichberg';
+const FEBRUARY = `/history${EICHBERG.slice(1)}&from=02-01&until=02-29`;
 const panel = (heading: string) => (page: Page) => page.locator('section.panel', { has: page.getByRole('heading', { name: heading }) });
 const dialog = (page: Page) => page.locator('.coar-dialog');
 
@@ -31,6 +32,14 @@ const scenes: Record<string, Scene> = {
   'look-phone': { path: EICHBERG, phone: true },
   year: { path: EICHBERG, tall: true, part: panel('The typical year') },
   origins: { path: EICHBERG, tall: true, part: panel('Where the values are from') },
+  history: { path: FEBRUARY },
+  'history-years': { path: FEBRUARY, tall: true, part: panel('Year by year') },
+  'history-days': {
+    path: `/history${EICHBERG.slice(1)}&from=12-20&until=12-31`,
+    tall: true,
+    part: dialog,
+    steps: (page) => page.getByRole('button', { name: '2021, show the single days' }).click(),
+  },
   search: { path: '/search?month=7&lat=47.5&lon=13.4&name=Eichberg&radiusKm=600&minTemperatureMax=22' },
   value: {
     path: EICHBERG,

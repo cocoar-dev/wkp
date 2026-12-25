@@ -11,6 +11,7 @@ const { t } = useText();
 const route = useRoute();
 const pages = computed(() => [
   { name: 'look', icon: 'map-pin', count: 0 },
+  { name: 'history', icon: 'history', count: 0 },
   { name: 'search', icon: 'search', count: 0 },
   { name: 'entries', icon: 'pencil', count: waiting.reviews },
   { name: 'sources', icon: 'database', count: waiting.deliveries },

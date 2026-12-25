@@ -97,7 +97,28 @@ public sealed class IntakeTests(Database database) : IClassFixture<Database>
         Assert.Null(await Intake.Newest(database.Importer, DwdMosmix.Key));
     }
 
+    [Fact]
+    public async Task Delivers_days_and_learns_which_years_are_there()
+    {
+        Assert.Empty(await Intake.KnownYears(database.Importer, GhcnDays.Key));
+        const short No = DaysOfYear.Unknown;
+        var (id, points, values) = await Intake.Deliver(
+            database.Importer, new(GhcnDays.Key, "2026-07-01", DateTimeOffset.UtcNow), new Station[] { new("a", "A", 48.5, 16.25, 201, []) },
+            new DaysOfYear[] { new("a", 2025, [[-15, No, 20], [], [No, 0], [13]]), new("a", 2026, [[1], [], [], []]) });
+        Assert.Equal((1, 2), (points, values));
+        Assert.Equal("{-15,NULL,20}|{}|{NULL,0}|{13}", await database.Read<string>(
+            $"select concat_ws('|', temperature_max, temperature_min, rain_amount, snow_depth) from intake.daily where delivery_id = {id} and year = 2025"));
+
+        await Database.Execute(database.Owner, """
+            with d as (insert into weather.delivery (source_key, release, retrieved_at) values ('ghcn-days', 'r', now()) returning id)
+            insert into weather.daily_year (source_key, year, delivery_id) select 'ghcn-days', 2025, id from d
+            """);
+        Assert.Equal([2025], await Intake.KnownYears(database.Importer, GhcnDays.Key));
+    }
+
     [Theory]
+    [InlineData("select from weather.daily")]
+    [InlineData("delete from intake.daily")]
     [InlineData("select from weather.source")]
     [InlineData("insert into weather.revision (actor, action) values ('x', 'import')")]
     [InlineData("delete from intake.delivery")]

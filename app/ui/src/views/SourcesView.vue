@@ -8,12 +8,12 @@ import { useFindingText } from '../components/finding-text';
 import { useFeedback } from '../feedback';
 import { useText } from '../i18n';
 import { useLoad } from '../load';
-import { may, sourceName } from '../session';
+import { isHistory, may, sourceName } from '../session';
 import { refreshWaiting } from '../waiting';
 
 const router = useRouter();
 const dialog = useDialog();
-const { t, number, moment, date } = useText();
+const { t, number, moment, fullDay } = useText();
 const { describe, done, fail } = useFeedback();
 const finding = useFindingText();
 
@@ -72,7 +72,7 @@ const refusal = ({ source, refused }: SourceStatus): DeliveryDecision | undefine
             <CoarTag :variant="d.status === 'blocked' ? 'error' : 'success'">{{ t(d.status === 'blocked' ? 'sources.stopped' : 'sources.clean') }}</CoarTag>
             <h2>{{ sourceName(d.source) }}</h2>
             <p v-for="text in speaksAgainst(d)" :key="text">{{ text }}</p>
-            <p v-if="!speaksAgainst(d).length">{{ t('sources.cleanText', amounts(d)) }}</p>
+            <p v-if="!speaksAgainst(d).length">{{ t(isHistory(d.source) ? 'sources.cleanDays' : 'sources.cleanText', amounts(d)) }}</p>
             <div class="row">
               <CoarButton v-if="d.status === 'checked'" :disabled="busy" @click="publish(d)">{{ t('delivery.publish') }}</CoarButton>
               <CoarButton :variant="d.status === 'blocked' ? 'primary' : 'secondary'" icon-end="arrow-right" @click="router.push({ name: 'delivery', params: { id: d.id } })">{{ t(d.status === 'blocked' ? 'sources.check' : 'sources.look') }}</CoarButton>
@@ -81,7 +81,7 @@ const refusal = ({ source, refused }: SourceStatus): DeliveryDecision | undefine
           <article v-for="i in data.intake" :key="`intake-${i.id}`" class="panel">
             <CoarTag variant="info">{{ t(i.complete ? 'sources.arrived' : 'sources.arriving') }}</CoarTag>
             <h2>{{ sourceName(i.source) }}</h2>
-            <p>{{ i.complete ? t('sources.arrivedText', { ...amounts(i), time: moment(i.retrievedAt) }) : t('sources.arrivingText') }}</p>
+            <p>{{ i.complete ? t(isHistory(i.source) ? 'sources.arrivedDays' : 'sources.arrivedText', { ...amounts(i), time: moment(i.retrievedAt) }) : t('sources.arrivingText') }}</p>
             <div v-if="i.complete" class="row"><CoarButton :loading="busy" @click="seal(i)">{{ t('sources.seal') }}</CoarButton></div>
           </article>
         </div>
@@ -89,9 +89,10 @@ const refusal = ({ source, refused }: SourceStatus): DeliveryDecision | undefine
         <h2 class="gap">{{ t('sources.valid') }}</h2>
         <ul class="list sources">
           <li v-for="s in data.sources" :key="s.source.key">
-            <div><span class="place-name">{{ s.source.name }}</span><span class="muted">{{ t(`sources.${s.source.kind}`) }}</span></div>
+            <div><span class="place-name">{{ s.source.name }}</span><span class="muted">{{ t(s.source.kind === 'history' ? 'sources.days' : `sources.${s.source.kind}`) }}</span></div>
             <div v-if="s.published">
               <template v-if="s.source.kind === 'typical'"><span class="num">{{ t('sources.years', { years: years(s.published.release) }) }}</span><span class="muted small">{{ t('sources.fetched', { time: moment(s.published.retrievedAt) }) }}</span></template>
+              <span v-else-if="s.source.kind === 'history'" class="num">{{ t('sources.fetched', { time: moment(s.published.retrievedAt) }) }}</span>
               <template v-else>
                 <span class="num">{{ moment(s.published.issuedAt ?? s.published.retrievedAt) }}</span>
                 <span v-if="s.published.nextExpectedAt" class="muted small">{{ t('sources.next', { time: moment(s.published.nextExpectedAt) }) }}</span>
@@ -99,8 +100,8 @@ const refusal = ({ source, refused }: SourceStatus): DeliveryDecision | undefine
             </div>
             <div v-else />
             <div>
-              <span v-if="s.published" class="num">{{ t(s.source.kind === 'typical' ? 'sources.stations' : 'sources.points', { count: number(s.published.points) }) }}</span>
-              <span class="muted small"><a :href="s.source.licenseUrl" target="_blank" rel="noopener">{{ s.source.license }}</a>, {{ t('sources.license', { day: date(s.licenseCheckedOn) }) }}</span>
+              <span v-if="s.published" class="num">{{ t(s.source.kind === 'forecast' ? 'sources.points' : 'sources.stations', { count: number(s.published.points) }) }}</span>
+              <span class="muted small"><a :href="s.source.licenseUrl" target="_blank" rel="noopener">{{ s.source.license }}</a>, {{ t('sources.license', { day: fullDay(s.licenseCheckedOn) }) }}</span>
             </div>
             <CoarTag :variant="stateOf(s) === 'good' ? 'success' : stateOf(s) === 'none' ? 'neutral' : 'warning'">{{ t(`sources.state.${stateOf(s)}`) }}</CoarTag>
             <p v-if="refusal(s)" class="note">{{ t('sources.refused', { time: moment(refusal(s)!.at), why: speaksAgainst(refusal(s)!).join(' ') }) }}</p>

@@ -12,7 +12,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 | `app/ui` | Vue UI with `@cocoar/vue-*`. Uses the HTTP API like any other client. |
 | `app/docker` | The container image |
 | `database/migrations` | The schema. The service applies it at the start. |
-| `tools/Wkp.Import` | The import tools. They compute typical weather and the days of forecasts, and write into the schema `intake`. |
+| `tools/Wkp.Import` | The import tools. They compute typical weather and the days of forecasts, collect measured days, and write into the schema `intake`. |
 | `tests` | .NET tests and the smoke test of the container image |
 | `docs` | The documentation for users, callers and operators, with its pictures |
 | `.alta/factory` | The workflow that makes a release |
@@ -20,7 +20,7 @@ Everything here counts as published: code, commits, pull requests, issues, workf
 ## Rules
 
 - The service runs with nothing but PostgreSQL with PostGIS. It answers from its own store: a request never asks a source. Only the search for a place by its name also asks a place catalog, if the settings name one.
-- `Wkp.Platform` is the only writer of the schema `weather`. An import tool never writes there: the service takes a delivery out of `intake` and checks it. A person publishes typical weather, and the service itself a forecast.
+- `Wkp.Platform` is the only writer of the schema `weather`. An import tool never writes there: the service takes a delivery out of `intake` and checks it. A person publishes typical weather and the first measured days of a source, and the service itself forecasts and the further measured days.
 - A new source is data and an import tool. API, tools and schema stay the same.
 - An answer reads one state of the store: one repeatable-read transaction of `WeatherReader`.
 - What is not known stays unknown. A missing value is left out and never 0, and typical weather is never a forecast.

@@ -3,6 +3,7 @@ using Wkp.Platform.Api;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Editing;
 using Wkp.Platform.Forecasts;
+using Wkp.Platform.History;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
 using Wkp.Platform.Importing;
@@ -29,7 +30,7 @@ builder.Services.AddLog()
     .AddStore()
     .AddPlaces()
     .AddSingleton<TypicalWeather>()
-    .AddSingleton<PlaceWeather>().AddSingleton<ClimateSearch>()
+    .AddSingleton<PlaceWeather>().AddSingleton<ClimateSearch>().AddSingleton<PastWeather>()
     .AddSingleton<WeatherQuestions>()
     .AddSingleton<EntryReader>()
     .AddSingleton<EntryEditor>()
@@ -38,7 +39,8 @@ builder.Services.AddLog()
     .AddSingleton<DatabaseState>()
     .AddSingleton<DatabaseProbe>()
     .AddHostedService<DatabaseStartup>()
-    .AddHostedService<ForecastArrival>();
+    .AddHostedService<ForecastArrival>()
+    .AddHostedService<HistoryArrival>();
 
 builder.Services.ConfigureHttpJsonOptions(json => ApiJson.Configure(json.SerializerOptions));
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);

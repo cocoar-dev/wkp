@@ -86,9 +86,52 @@ test('an amount of rain that nobody knows is not the same as none', async ({ pag
 test('a period in the past or with an end before its start gets no answer', async ({ page }) => {
   await page.goto(`${EICHBERG}&from=2020-01-01&until=2020-01-05`);
   await expect(page.getByText('Der Zeitraum liegt in der Vergangenheit.')).toBeVisible();
+  const past = page.getByRole('link', { name: 'Wie war es an diesen Tagen in den letzten Jahren?' });
+  await expect(past).toHaveAttribute('href', /from=01-01&until=01-05$/);
   await page.goto(`${EICHBERG}&from=2090-01-05&until=2090-01-01`);
   await expect(page.getByText('Der letzte Tag liegt vor dem ersten.')).toBeVisible();
+  await expect(past).toHaveCount(0);
   await expect(region(page, 'Vorhersage')).toHaveCount(0);
+});
+
+test('the last years stand below each other, with their single days', async ({ page }) => {
+  await page.goto(`/history${EICHBERG.slice(1)}&from=02-01&until=02-29`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Februar in Eichberg' })).toBeVisible();
+  const table = page.getByRole('table', { name: /^Februar in den Jahren/ });
+  const last = new Date().getFullYear() - 1;
+  await expect(table.getByRole('row', { name: new RegExp(`^${last},`) })).toBeVisible();
+  await expect(table.getByRole('row').last()).toContainText('Durchschnitt');
+  await expect(page.getByText(/^Gemessen in den Jahren \d+ bis \d+\. Ältere Werte gibt es hier nicht\.$/)).toBeVisible();
+  await expect(page.getByText('Eichberg', { exact: true }).last()).toBeVisible();
+  await expect(page.getByText(/GHCN-Daily, single days, 4,4 km entfernt, 20 m höher/).first()).toBeVisible();
+  // A year without enough days with rain says so and shows no sum.
+  await expect(page.getByText(`In ${last - 6} fehlen Tage.`)).toBeVisible();
+
+  await table.getByRole('button', { name: `${last}, einzelne Tage zeigen` }).click();
+  await expect(dialog(page)).toContainText(`Februar ${last}, Eichberg`);
+  await expect(dialog(page).getByRole('row')).toHaveCount(1 + new Date(last, 2, 0).getDate());
+});
+
+test('single days of the last years are asked for in the address, over the turn of the year too', async ({ page }) => {
+  await page.goto(`/history${EICHBERG.slice(1)}&from=12-28&until=01-06`);
+  const last = new Date().getFullYear() - 1;
+  await page.getByRole('button', { name: `${last - 1}, einzelne Tage zeigen` }).click();
+  await expect(dialog(page)).toContainText(`28. Dezember ${last - 1} bis 6. Januar ${last}`);
+  await expect(dialog(page).getByRole('row')).toHaveCount(11);
+  await page.keyboard.press('Escape');
+
+  await page.goto(`/history${EICHBERG.slice(1)}&from=01-01&until=06-30`);
+  await expect(page.getByText('Höchstens 92 Tage auf einmal.')).toBeVisible();
+  await page.getByText('Ganzer Monat').click();
+  await expect(page).toHaveURL(/from=01-01&until=01-31/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Januar in Eichberg' })).toBeVisible();
+});
+
+test('the days of the forecast lead to the same days in the last years', async ({ page }) => {
+  await page.goto(EICHBERG);
+  await page.getByRole('link', { name: 'Wie war es an diesen Tagen in den letzten Jahren?' }).click();
+  await expect(page).toHaveURL(/\/history\?lat=47\.5&lon=13\.4&elevation=500&name=Eichberg&from=\d\d-\d\d&until=\d\d-\d\d$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Jahr für Jahr' })).toBeVisible();
 });
 
 test('a value is entered, replaced knowingly and taken back', async ({ page }) => {
@@ -279,7 +322,7 @@ test('readers see everything but the names, and decide nothing', async ({ page }
 
 test('on a phone nothing is wider than the screen, and the map has the place of the list', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const address of [EICHBERG, '/entries', '/sources', '/search?month=7&minSunshineHours=6']) {
+  for (const address of [EICHBERG, `/history${EICHBERG.slice(1)}&from=12-01&until=12-31`, '/history', '/entries', '/sources', '/search?month=7&minSunshineHours=6']) {
     await page.goto(address);
     await expect(page.getByRole('heading').first()).toBeVisible();
     await expect(page.getByRole('status', { name: /Lädt/ })).toHaveCount(0);

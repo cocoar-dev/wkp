@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Security.Claims;
 using Wkp.Platform.Climate;
 using Wkp.Platform.Forecasts;
+using Wkp.Platform.History;
 using Wkp.Platform.Hosting;
 using Wkp.Platform.Identity;
 using Wkp.Platform.Places;
@@ -64,6 +65,14 @@ internal static class WeatherEndpoints
         read.MapGet("/climate", (
             double lat, double lon, [Description(Elevation)] double? elevation, [Description(Languages)] string? lang, TypicalWeather typical, CancellationToken cancellationToken) =>
             typical.Year(lat, lon, elevation, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainQuery);
+
+        read.MapGet("/history", (
+            double lat, double lon, [Description(Elevation)] double? elevation,
+            [Description("The first day in every year, as month and day, such as 02-01.")] string from,
+            [Description("The last day, such as 02-29. Before the first one it is in the next year. At most 92 days.")] string until,
+            [Description("Whether to have the values of every single day.")] bool? days,
+            [Description(Languages)] string? lang, PastWeather past, CancellationToken cancellationToken) =>
+            past.Answer(lat, lon, elevation, from, until, days ?? false, Spoken(lang), cancellationToken)).AddEndpointFilter(PlainQuery);
 
         read.MapGet("/climate/search", (
             [Description("The month, from 1 to 12.")] int month,

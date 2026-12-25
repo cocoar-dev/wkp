@@ -12,10 +12,11 @@ export function useOriginText() {
     return origin.kind === 'grid' || !point ? t('origin.grid') : readable(point);
   };
 
-  function situation(origin: AnyOrigin): string {
+  /** How far away it is, and how much higher or lower. */
+  function situation(origin: { distanceKm: number; elevationDifference?: number; elevationAdjusted?: boolean }): string {
     const { distanceKm, elevationDifference: higher } = origin;
     const parts = [distanceKm ? t('origin.away', { distance: number(distanceKm, distanceKm < 10 ? 1 : 0) }) : t('origin.here')];
-    if (!isMeasured(origin) && origin.elevationAdjusted) parts.push(t('origin.adjusted'));
+    if (origin.elevationAdjusted) parts.push(t('origin.adjusted'));
     else if (higher) parts.push(t(higher > 0 ? 'origin.higher' : 'origin.lower', { metres: number(Math.abs(higher)) }));
     return parts.join(', ');
   }
