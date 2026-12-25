@@ -17,7 +17,7 @@ Then choose **First day** and **Last day**, at most 62 days. Without a choice yo
 
 **Forecast** has each day from today on, for ten days at most. **Typical at this time** has averages for the days after them. They say nothing about a single day.
 
-A pencil marks a value that somebody entered by hand. A value that nobody knows is a dash or says **unknown**. Where the forecast shows no amount of rain for a day, it is 0 mm.
+A pencil marks a value that somebody entered by hand. A value that nobody knows is a dash or says **unknown**. Where the forecast shows no amount of rain for a day, it is 0 mm and rain is unlikely.
 
 ## The typical year
 
