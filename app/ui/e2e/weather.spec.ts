@@ -57,11 +57,13 @@ test('every value says where it is from', async ({ page }) => {
 
 test('an amount of rain that nobody knows is not the same as none', async ({ page }) => {
   let rain: (number | undefined)[] = [];
+  let probability: number[] = [];
   await page.route('**/api/v1/weather?*', async (route) => {
     const answer = await (await route.fetch()).json();
     for (const [i, day] of answer.forecast.days.entries()) {
       delete day.rainAmount;
       if (rain[i] !== undefined) day.rainAmount = rain[i];
+      day.rainProbability = probability[i] ?? 0;
     }
     await route.fulfill({ json: answer });
   });
@@ -73,6 +75,9 @@ test('an amount of rain that nobody knows is not the same as none', async ({ pag
   await page.reload();
   await expect(region(page, 'Vorhersage').getByRole('listitem')).toHaveCount(10);
   await expect(amounts).toHaveCount(0);
+  probability = [0.09, 0.1, 0.71];
+  await page.reload();
+  await expect(amounts).toHaveText(['', '0 mm', '0 mm', ...Array<string>(7).fill('')]);
   rain = [];
   await page.reload();
   await expect(amounts).toHaveText(Array<string>(10).fill('–'));
